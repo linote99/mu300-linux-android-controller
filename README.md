@@ -2,13 +2,21 @@
 
 这是一个独立的 Android 控制端 APK：安装在支持 USB Host/OTG 的手机或平板上，通过 USB ADB 控制另一台 ZTE MU300/F50/U30 Air。控制端本机不需要 root；`su`、Magisk 和作者 helper 命令只在 USB 连接的目标设备上执行。
 
-当前版本：**0.4.0**（versionCode 13，最低 Android API 26）。目标设备需要开启 USB 调试、允许控制端的 ADB 主机密钥，并具备 root 与 Magisk 26+。应用会动态读取上游 MU300 Linux 发布的 Magisk 安装 ZIP 和校验清单，在控制端与目标端复核 SHA-256；dry-run 计划通过后，必须由用户明确确认 `INSTALL` 才会执行安装。
+当前版本：**0.5.0**（versionCode 14，最低 Android API 26）。目标设备需要开启 USB 调试、允许控制端的 ADB 主机密钥，并具备 root 与 Magisk 26+。应用会动态读取上游 MU300 Linux 发布的 Magisk 安装 ZIP 和校验清单，在控制端与目标端复核 SHA-256；dry-run 计划通过后，必须由用户明确确认 `INSTALL` 才会执行安装。
+
+本版与上游 `dikeckaan/mu300-linux` 的 **v2026.11.02.1**（commit `041819a4c75e9244fa42e1e405212f8d61e5fed5`）对齐，三处上游变化已跟进：
+
+- 内核 **7.2 退役**：可选内核为 5.4（厂商）、6.18 LTS、7.3；上游发布现在提供 11 个 Magisk ZIP。
+- 内嵌上游设备脚本从 5 个增加到 **6 个**：新增 `tools/android-usb.sh`（上游 `site/tools/stage.sh` 会一并推送到目标并计入 SHA256SUMS）。helper 的 `usb` 子命令本版未在界面上暴露。
+- **内部磁盘不再假定 eMMC**（上游 issue #396）：控制端按上游同样的方式从 `by-name/misc` 找出真正的内部磁盘（`mmcblkN` 或 UFS 的 `sdX`），读取其逻辑块大小；4096 字节块的磁盘上 GPT 头/尾取前 48 / 后 40 个 512 字节扇区，LBA 一律折算回 sysfs 的 512 字节口径。
 
 ## 下载
 
-- GitHub Release：<https://github.com/linote99/mu300-linux-android-controller/releases/tag/v0.4.0>
-- APK：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.4.0/MU300-Linux-OTG-Controller-0.4.0.apk>
-- 源码 ZIP：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.4.0/MU300-Linux-OTG-Controller-0.4.0-source.zip>
+v0.5.0 的 Release 尚未发布，以下链接在打 tag 后生效：
+
+- GitHub Release：<https://github.com/linote99/mu300-linux-android-controller/releases/tag/v0.5.0>
+- APK：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.0/MU300-Linux-OTG-Controller-0.5.0.apk>
+- 源码 ZIP：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.0/MU300-Linux-OTG-Controller-0.5.0-source.zip>
 - 夸克下载：<https://pan.quark.cn/s/d2c91b254022>
 - 项目博客：<https://www.linote.top/posts/mu300-linux-android-controller/>
 
@@ -23,11 +31,19 @@
 ## 四步操作
 
 1. **设备连接**：在控制手机安装 APK，用 OTG 连接目标设备，授予 USB/ADB 权限并扫描设备。
-2. **系统与 ZIP**：选择上游 MU300 Linux 的 Magisk 安装 ZIP 并填写安装问卷；应用显示目标系统、版本、内核、设备、启动槽、region、更新类型和启动偏好等信息。
+2. **系统与 ZIP**：选择上游 MU300 Linux 的 Magisk 安装 ZIP 并填写安装问卷；应用显示目标系统、版本、内核、设备、启动槽、region、更新类型和启动偏好等信息。开启高级功能后，同页还会出现“自定义 ZIP 安装（高级功能）”卡片。
 3. **目标传输**：应用将内置 helper 和所选 ZIP 推送到目标，分别进行身份与 SHA-256 校验。USB 中断后重新连接会查询并跟随原任务，不会自动启动第二个安装任务。
 4. **计划与安装**：先运行 dry-run，确认完整计划和风险提示；只有计划通过并由用户明确输入 `INSTALL` 后，才执行正式安装。安装期间不要切换步骤、强制停止应用、拔线或断电。
 
-当前问卷覆盖单系统安装的 Linux 默认启动、失败回退次数、导入 Android 热点设置、Mali GPU/OpenCL 支持和可选新密码。自定义密码只在本次进程内暂存，经 helper 的受限 stdin 传输，不写入日志或本机事务文件。多系统、SD 卡、VPN/面板额外模块、卸载及设备管理功能不在本版本范围内。
+当前问卷覆盖单系统安装的 Linux 默认启动、失败回退次数、导入 Android 热点设置、Mali GPU/OpenCL 支持和可选新密码。
+
+## 自定义 ZIP（高级功能内，默认隐藏）
+
+“系统与 ZIP”页的自定义 ZIP 卡片只在高级功能开启时出现（连点顶部标题 5 下），关闭高级功能即隐藏并丢弃已选文件。用它可以选择官方发布清单以外的 ZIP，例如作者的历史发布或你自己构建的包。
+
+按这一路径的约定，**控制端不比对官方发布的 SHA-256 清单**。控制端只做技术下限检查：文件名必须符合上游 helper 自身的 `mu300-magisk-*.zip` 规则（否则设备会直接回答 `bad-name`，白传一次）、大小不超过上游 `ZIP_MAX` 的 300 MiB、读取字节数与文件大小一致。SHA-256 在控制手机本地计算，仅作为 `take` 的参数交给 helper；真正的校验发生在目标端：helper 把文件移入 root 私有目录后复核 SHA-256，并读取 ZIP 内 `mu300/manifest`，manifest 不承认网页/OTG 安装协议（`web=1`）就拒绝。dry-run 与 `INSTALL` 确认一步不减，待恢复的缩容事务仍然只能用它绑定的原始官方 ZIP。
+
+自定义 ZIP 不会绕过任何目标端检查，但它确实绕过了“这个包来自当前官方发布清单”这一层信任。请只选择你来源明确的包。自定义密码只在本次进程内暂存，经 helper 的受限 stdin 传输，不写入日志或本机事务文件。多系统、SD 卡、VPN/面板额外模块、卸载及设备管理功能不在本版本范围内。
 
 ## 清理入口
 
@@ -51,6 +67,8 @@
 bash build.sh
 ./tests/verify-build.sh
 ```
+
+构建脚本默认使用 build-tools 34.0.0；用更新的 JDK（17+ 之外，如 JDK 21）编译时其 d8 无法处理产物，可改为 `BUILD_TOOLS_VERSION=35.0.0 bash build.sh`。
 
 构建脚本包含纯 Java helper 协议、GPT、缩容几何、恢复事务、远端任务门控和暂存清理合成测试，以及清理入口、危险确认、文件保护、推送反馈、页面导航和 INSTALL 弹窗的静态检查。APK 包名为 `org.linote.mu300controller`。
 

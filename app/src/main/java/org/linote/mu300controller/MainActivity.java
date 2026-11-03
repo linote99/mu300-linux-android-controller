@@ -17,7 +17,9 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.net.Uri;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
@@ -72,6 +74,7 @@ public final class MainActivity extends Activity {
     private static final String ROOT_STAGE = "/data/adb/mu300-otg-installer";
     private static final int REQUEST_EXPORT_RUNTIME_LOG = 4107;
     private static final int REQUEST_LOCAL_CLEANUP = 4108;
+    private static final int REQUEST_CUSTOM_ZIP = 4109;
     private static final long MAX_ZIP_BYTES = 300L * 1024L * 1024L;
     private static final long RESERVED_DATA_BYTES = 512L * 1024L * 1024L;
     private static final int BG = Color.rgb(244, 247, 247);
@@ -135,6 +138,12 @@ public final class MainActivity extends Activity {
     private TextView deviceView, releaseView, fileView, stageView, statusView, logView;
     private ProgressBar progress;
     private Button scanButton, connectButton, releaseButton, downloadButton, pushButton, installButton, planButton, makeRoomButton;
+    private LinearLayout customZipCard;
+    private Button customZipButton, customZipClearButton;
+    private TextView customZipView;
+    private File customZip;
+    private String customName = "", customSha = "";
+    private boolean customActive;
     private Button exportRuntimeLogButton;
     private Button targetScanButton, targetCleanButton;
     private TextView targetCleanupView;
@@ -234,6 +243,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CUSTOM_ZIP) {
+            if (resultCode == RESULT_OK) onCustomZipPicked(data);
+            else setStatus("已取消选择；仍使用官方发布。");
+            return;
+        }
         if (requestCode == REQUEST_LOCAL_CLEANUP) {
             if (resultCode == RESULT_OK && waitingResume == null && verifiedZip != null && !verifiedZip.exists()) {
                 verifiedZip = null; verifiedName = ""; verifiedSha = "";
@@ -337,7 +351,7 @@ public final class MainActivity extends Activity {
         page = stepPages.get(1); addStepHeading("步骤 2 · 选择系统与官方 ZIP", "选择系统和内核；下载后先在控制手机校验官方 SHA-256。");
         LinearLayout select = card("选择官方系统 ZIP");
         osSpinner = spinner(new String[]{"OpenWrt", "OpenWrt（MU300 控制面板）", "Ubuntu 24.04 LTS", "Ubuntu 26.04 LTS"});
-        kernelSpinner = spinner(new String[]{"5.4（厂商内核）", "6.18 LTS", "7.2", "7.3（较新，测试较少）"});
+        kernelSpinner = spinner(new String[]{"5.4（厂商内核）", "6.18 LTS", "7.3（较新，测试较少）"});
         addText(select, "系统", 13, INK, true, 0, dp(4)); select.addView(osSpinner, topParams(dp(4)));
         addText(select, "内核", 13, INK, true, 0, dp(8)); select.addView(kernelSpinner, topParams(dp(4)));
         AdapterView.OnItemSelectedListener change = new AdapterView.OnItemSelectedListener() {
@@ -357,6 +371,14 @@ public final class MainActivity extends Activity {
         downloadButton = button("下载并校验官方 SHA-256"); downloadButton.setOnClickListener(v -> downloadSelected());
         download.addView(downloadButton, topParams(dp(8)));
         addText(download, "本步骤只下载到控制手机；不会写入目标分区。", 12, MUTED, false, dp(6), 0);
+        customZipCard = card("自定义 ZIP 安装（高级功能）");
+        customZipCard.setVisibility(advancedOn ? View.VISIBLE : View.GONE);
+        addText(customZipCard, "选择官方发布清单以外的 ZIP（作者的历史发布、你自己构建的包）。控制端不比对官方 SHA-256 清单，只做技术下限检查：文件名必须符合上游 helper 的 mu300-magisk-*.zip 规则、大小不超过 300 MiB、读取完整。SHA-256 在控制手机本地计算，仅作为参数交给 helper；目标端仍会复核 SHA-256 与 ZIP 内 manifest，manifest 不承认网页/OTG 安装协议就拒绝。dry-run 与 INSTALL 确认一步不减。", 12, RED, false, 0, dp(6));
+        customZipView = text("尚未选择自定义 ZIP。", 13, MUTED, false); customZipCard.addView(customZipView, params(-1, -2));
+        customZipButton = button("选择自定义 ZIP 文件"); customZipButton.setOnClickListener(v -> pickCustomZip());
+        customZipCard.addView(customZipButton, topParams(dp(8)));
+        customZipClearButton = button("取消自定义 ZIP，回到官方清单"); customZipClearButton.setOnClickListener(v -> clearCustomZip("已取消自定义 ZIP；回到官方发布选择。"));
+        customZipCard.addView(customZipClearButton, topParams(dp(6)));
 
         page = stepPages.get(2); addStepHeading("步骤 3 · 推送并复核", "仅把已在本机校验的 ZIP 传给目标 helper；目标端还会再次校验。");
         LinearLayout transfer = card("通过 USB ADB 推送到目标");
@@ -567,6 +589,8 @@ public final class MainActivity extends Activity {
             return;
         }
         titleTaps = 0; advancedOn = !advancedOn; uiPrefs.edit().putBoolean("advanced", advancedOn).apply();
+        if (!advancedOn && customActive) clearCustomZip("已关闭高级功能；自定义 ZIP 已丢弃，回到官方发布选择。");
+        if (customZipCard != null) customZipCard.setVisibility(advancedOn ? View.VISIBLE : View.GONE);
         showTapToast(advancedOn ? "已开启高级功能" : waitingResume != null ? "高级功能已关闭；待恢复事务仍保留入口" : "已关闭高级功能");
         buildTabs();
         if (!advancedVisible() && currentStep == 4) {
@@ -675,13 +699,7 @@ public final class MainActivity extends Activity {
                 String connectionMessage = info.ready() ? helperMessage : info.root
                         ? "目标 root 已授权，但 Magisk versionCode 未确认达到 26000；dry-run 与 INSTALL 暂不可用。请查看设备详情中的版本码。"
                         : "目标已连接但未授予 root；传输、目标复核和只读 dry-run 均不可用。";
-                setBusy(false, connectionMessage);
-                if (alive) main.post(() -> {
-                    if (deviceView != null) deviceView.setText(facts);
-                    updateHelperView(); renderSelection(); buildTabs();
-                    showStep(waitingResume != null ? 4 : info.ready() ? 1 : 0);
-                });
-            } catch (Exception e) {
+                setBusy(false, connectionMessage);            } catch (Exception e) {
                 AppRuntimeLog.recordThrowable("ERROR", "USB ADB connect/check failed", e);
                 if (next != null) next.close();
                 adb = null; target = null;helperStageConnection=null;targetStageInventory=null;targetStageInventoryConnection=null;
@@ -766,13 +784,14 @@ public final class MainActivity extends Activity {
         if (kernelSpinner == null || osSpinner == null) return;
         int old = kernelSpinner.getSelectedItemPosition();
         boolean ubuntu26 = osSpinner.getSelectedItemPosition() == 3;
-        String[] values = ubuntu26 ? new String[]{"6.18 LTS", "7.2", "7.3（较新，测试较少）"}
-                : new String[]{"5.4（厂商内核）", "6.18 LTS", "7.2", "7.3（较新，测试较少）"};
+        // upstream retired kernel 7.2 with release v2026.11.02.1: a device on 7.2 gets 7.3
+        String[] values = ubuntu26 ? new String[]{"6.18 LTS", "7.3（较新，测试较少）"}
+                : new String[]{"5.4（厂商内核）", "6.18 LTS", "7.3（较新，测试较少）"};
         ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         initializingSpinners = true;
         kernelSpinner.setAdapter(a);
-        kernelSpinner.setSelection(ubuntu26 ? Math.max(0, Math.min(old - 1, 2)) : Math.max(0, Math.min(old, 3)));
+        kernelSpinner.setSelection(ubuntu26 ? Math.max(0, Math.min(old - 1, 1)) : Math.max(0, Math.min(old, 2)));
         initializingSpinners = false;
     }
 
@@ -794,18 +813,38 @@ public final class MainActivity extends Activity {
         String s = x == null ? "5.4" : x.toString();
         if (s.startsWith("5.4")) return "5.4";
         if (s.startsWith("6.18")) return "6.18";
-        if (s.startsWith("7.2")) return "7.2";
         return "7.3";
     }
     private String selectedAssetName() {
         return latest == null ? "" : "mu300-magisk-" + latest.tag + "-" + systemSlug() + "-k" + kernelValue() + ".zip";
     }
-    private String installAssetName() { return waitingResume==null?selectedAssetName():waitingResume.zipName(); }
+    private String installAssetName() {
+        if (waitingResume != null) return waitingResume.zipName();
+        return customActive ? customName : selectedAssetName();
+    }
+    private boolean usingCustomZip() { return customActive && !waitingResumeNotified(); }
+    private boolean waitingResumeNotified() { return waitingResume != null; }
     private Asset selectedAsset() { return latest == null ? null : latest.assets.get(selectedAssetName()); }
 
     private void renderSelection() {
         if (releaseView == null) return;
         String name = installAssetName(); Asset a = selectedAsset();
+        if (customZipView != null) customZipView.setText(customActive
+                ? "自定义 ZIP：" + customName + "\n大小：" + formatBytes(customZip == null ? 0 : customZip.length())
+                  + "\n本机 SHA-256：" + customSha + "\n（未比对官方发布清单；目标端仍复核 SHA-256 与 manifest）"
+                : "尚未选择自定义 ZIP。");
+        if (customActive) {
+            releaseView.setText("当前使用自定义 ZIP，官方发布列表暂不参与。");
+            if (fileView != null) fileView.setText("自定义 ZIP 已在本机读取并计算 SHA-256；下一步才会推送。");
+            if (stageView != null) {
+                if (!stagedZipPath.isEmpty() && stagedConnection == adb && name.equals(stagedName))
+                    stageView.setText("作者 helper 已接收并复核 SHA-256：" + stagedName + "\n目标 root 私有暂存：" + stagedZipPath + "\n" + stagedSha);
+                else if (!stagedZipPath.isEmpty()) stageView.setText("暂存 ZIP 属于另一条 USB ADB 会话；请对当前目标重新推送并复核。");
+                else stageView.setText("目标端尚未收到所选自定义 ZIP。");
+            }
+            updateButtons();
+            return;
+        }
         if (latest == null) releaseView.setText("尚未读取官方发布。");
         else if (a == null) releaseView.setText("官方发布 " + latest.tag + " 中没有此系统/内核组合；请换一个选项。");
         else releaseView.setText("最新发布：" + latest.tag + "\n文件：" + a.name + "\n大小：" + formatBytes(a.size));
@@ -827,6 +866,7 @@ public final class MainActivity extends Activity {
 
     private void invalidateSelectedFile() {
         if(waitingResume!=null)return;
+        if (customActive) return;
         planSession=null;
         if (verifiedZip != null && !selectedAssetName().equals(verifiedName)) {
             verifiedZip = null; verifiedName = ""; verifiedSha = "";
@@ -1336,7 +1376,7 @@ public final class MainActivity extends Activity {
         addText(box,"最多可申请约 "+formatBytes(p.maxLinuxBytes())+"，但必须为 Android 保留至少 4 GiB；Ubuntu 最小需求 1.6 GiB，OpenWrt 最小需求 800 MiB。上游按 2 MiB 对齐和 GPT 边界计算，下一步会显示实际 region；若低于系统最低需求将拒绝。",12,MUTED,false,dp(8),0);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("实验性 userdata 缩容空间").setView(box).setNegativeButton("取消",(d,w)->{}).setPositiveButton("计算并进入 ERASE 确认",null).create();
         dialog.setOnShowListener(x->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            MakeRoomProtocol.Split split;try{split=MakeRoomProtocol.split(gib.getText().toString(),p.diskSectors,p.userdataStart,p.gpt.usableEnd(),system);}
+            MakeRoomProtocol.Split split;try{split=MakeRoomProtocol.split(gib.getText().toString(),p.diskSectors,p.userdataStart,p.gpt.usableEnd(),system,p.internal);}
             catch(Exception e){gib.setError(safeMessage(e));return;}
             dialog.dismiss();showMakeRoomEraseConfirmation(p,zip,name,hash,system,gib.getText().toString().trim(),split);
         }));dialog.show();
@@ -1528,9 +1568,9 @@ public final class MainActivity extends Activity {
         boolean transportConnected = adb != null && !adb.isClosed() && target != null && target.root;
         if (scanButton != null) scanButton.setEnabled(!busy);
         if (connectButton != null) connectButton.setEnabled(!busy && !usbCandidates.isEmpty());
-        if (releaseButton != null) releaseButton.setEnabled(!busy);
+        if (releaseButton != null) releaseButton.setEnabled(!busy && !customActive);
         boolean fixedResume=waitingResume!=null;
-        if (downloadButton != null) downloadButton.setEnabled(!busy && !fixedResume && selectedAsset()!=null);
+        if (downloadButton != null) downloadButton.setEnabled(!busy && !fixedResume && !customActive && selectedAsset()!=null);
         if (pushButton != null) pushButton.setEnabled(!busy && transportConnected && verifiedZip!=null && verifiedZip.exists()
                 && verifiedName.equals(installAssetName()) && !installWasAttempted && (!fixedResume||resumeValidated) && !remoteJobPending);
         if (planButton != null) planButton.setEnabled(!busy && connected && (remoteJobPending || (!installWasAttempted&&stagedConnection==adb&&!stagedZipPath.isEmpty()&&stagedName.equals(installAssetName())&&stagedSha.equals(verifiedSha))));
@@ -1543,8 +1583,8 @@ public final class MainActivity extends Activity {
         if (targetScanButton != null) targetScanButton.setEnabled(!busy && transportConnected);
         if (targetCleanButton != null) targetCleanButton.setEnabled(!busy && transportConnected && !remoteJobPending
                 && targetStageInventory != null && targetStageInventory.canClean() && targetStageInventoryConnection == adb);
-        if (osSpinner != null) osSpinner.setEnabled(!busy&&!fixedResume);
-        if (kernelSpinner != null) kernelSpinner.setEnabled(!busy&&!fixedResume);
+        if (osSpinner != null) osSpinner.setEnabled(!busy&&!fixedResume&&!customActive);
+        if (kernelSpinner != null) kernelSpinner.setEnabled(!busy&&!fixedResume&&!customActive);
         updateStepChrome();
     }
     private void setStatus(String s) {
@@ -1636,6 +1676,114 @@ public final class MainActivity extends Activity {
         Spinner s = new Spinner(this); ArrayAdapter<String> a = new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); s.setAdapter(a); return s;
     }
+
+
+    private void pickCustomZip() {
+        if (busy) return;
+        if (!advancedOn) { setStatus("自定义 ZIP 只在高级功能开启时可用。"); return; }
+        if (waitingResume != null) { setStatus("恢复事务必须使用它绑定的原始官方 ZIP；不能换成自定义包。"); return; }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try { startActivityForResult(intent, REQUEST_CUSTOM_ZIP); }
+        catch (Exception e) { setStatus("无法打开文件选择器：" + safeMessage(e)); }
+    }
+
+    /** Read the picked document into the app's private cache; the control phone does not compare it to the official list. */
+    private void acceptCustomZip(final Uri uri) {
+        if (uri == null) { setStatus("未选择文件。"); return; }
+        setBusy(true, "正在读取所选 ZIP 并在控制手机计算 SHA-256；尚未连接或写入目标。");
+        worker.execute(() -> {
+            File dest = null;
+            try {
+                String display = displayName(uri);
+                if (display == null || display.isEmpty()) throw new IllegalStateException("无法读取所选文件的名称");
+                if (!InstallerProtocol.safeCustomZipName(display))
+                    throw new IllegalStateException("文件名不符合上游 helper 的规则：需要 mu300-magisk- 开头、.zip 结尾，且只用字母、数字与 . _ -（不含 ..）。当前名称：" + display);
+                long size = sizeOf(uri);
+                if (size <= 0) throw new IllegalStateException("所选文件为空或大小未知");
+                if (size > MAX_ZIP_BYTES) throw new IllegalStateException("所选 ZIP 为 " + formatBytes(size) + "，超过上游 helper 的 ZIP_MAX " + formatBytes(MAX_ZIP_BYTES) + "；停止读取。");
+                clearCustomCache();
+                dest = new File(getCacheDir(), "custom-" + display);
+                long written = copyToFile(uri, dest, MAX_ZIP_BYTES);
+                if (written != size) { if (dest.exists()) dest.delete(); throw new IllegalStateException("读到的字节数（" + written + "）与文件大小（" + size + "）不符；文件可能已损坏或不完整。"); }
+                final String sha = sha256(dest);
+                final File kept = dest;
+                synchronized (this) {
+                    customZip = kept; customName = display; customSha = sha; customActive = true;
+                    verifiedZip = kept; verifiedName = display; verifiedSha = sha;
+                    planSession = null; installWasAttempted = false;
+                }
+                appendLog("已接受自定义 ZIP：" + display + "（" + formatBytes(written) + "），本机 SHA-256 " + sha + "；未比对官方发布清单。");
+                setBusy(false, "自定义 ZIP 就绪；下一步推送并由目标端复核。");
+                if (alive) main.post(() -> { renderSelection(); showStep(2); });
+            } catch (Exception e) {
+                if (dest != null && dest.exists()) dest.delete();
+                String err = safeMessage(e);
+                appendLog("自定义 ZIP 读取失败：" + err);
+                setBusy(false, "自定义 ZIP 读取失败：" + err);
+                if (alive) main.post(this::renderSelection);
+            }
+        });
+    }
+
+    private void clearCustomZip(String reason) {
+        synchronized (this) {
+            if (customActive) { verifiedZip = null; verifiedName = ""; verifiedSha = ""; }
+            customActive = false; customName = ""; customSha = ""; customZip = null;
+            planSession = null;
+        }
+        clearCustomCache();
+        setStatus(reason);
+        renderSelection();
+    }
+
+    private void clearCustomCache() {
+        try {
+            File[] all = getCacheDir().listFiles();
+            if (all == null) return;
+            for (File f : all) if (f.isFile() && f.getName().startsWith("custom-")) { if (!f.delete()) f.deleteOnExit(); }
+        } catch (Exception ignored) { }
+    }
+
+    private String displayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private long sizeOf(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    private long copyToFile(Uri uri, File dest, long limit) throws Exception {
+        long total = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(dest, false)) {
+            if (in == null) throw new IllegalStateException("无法打开所选文件");
+            byte[] b = new byte[64 * 1024]; int n;
+            while ((n = in.read(b)) != -1) {
+                total += n;
+                if (total > limit) throw new IllegalStateException("文件超过允许的大小上限");
+                out.write(b, 0, n);
+            }
+            out.getFD().sync();
+        }
+        return total;
+    }
+
+    private void onCustomZipPicked(Intent data) {
+        if (data == null || data.getData() == null) { setStatus("未选择文件；仍使用官方发布。"); return; }
+        Uri uri = data.getData();
+        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (Exception ignored) { }
+        acceptCustomZip(uri);
+    }
+
     private LinearLayout.LayoutParams params(int w,int h) { return new LinearLayout.LayoutParams(w,h); }
     private LinearLayout.LayoutParams topParams(int top) { LinearLayout.LayoutParams p=params(-1,-2); p.topMargin=top; return p; }
     private LinearLayout.LayoutParams weight(float w) { return new LinearLayout.LayoutParams(0,-2,w); }

@@ -10,7 +10,7 @@ final class TargetStageCleanup {
     static final String STAGE = "/data/local/tmp/mu300-web";
     private static final String[] HELPERS = {
             "android-web.sh", "storage.sh", "android-boot-image.sh",
-            "android-mount-mu300root.sh", "switch.sh"
+            "android-mount-mu300root.sh", "android-usb.sh", "switch.sh"
     };
 
     static final class RemoteFile {
@@ -47,12 +47,12 @@ final class TargetStageCleanup {
         s.append("i=\"$d/in\"; if [ -L \"$i\" ]; then echo 'MU300-OTG-CLEAN|UNSAFE|in'; ");
         s.append("elif [ -d \"$i\" ]; then ");
         s.append("for f in \"$i\"/*; do [ -e \"$f\" ] || [ -L \"$f\" ] || continue; b=${f##*/}; ");
-        s.append("case \"$b\" in answers.conf|mu300-magisk-v*.zip) ;; *) echo 'MU300-OTG-CLEAN|UNKNOWN|in'; continue ;; esac; ");
+        s.append("case \"$b\" in answers.conf|mu300-magisk-*.zip) ;; *) echo 'MU300-OTG-CLEAN|UNKNOWN|in'; continue ;; esac; ");
         s.append("if [ -L \"$f\" ]; then echo \"MU300-OTG-CLEAN|UNSAFE|in/$b\"; ");
         s.append("elif [ -f \"$f\" ]; then n=$(wc -c < \"$f\" | tr -d ' '); echo \"MU300-OTG-CLEAN|FILE|in/$b|$n\"; ");
         s.append("else echo 'MU300-OTG-CLEAN|UNKNOWN|in'; fi; done; ");
         s.append("elif [ -e \"$i\" ]; then echo 'MU300-OTG-CLEAN|UNSAFE|in'; fi; ");
-        appendUnknownProbe(s, "\"$d\"", "android-web.sh storage.sh android-boot-image.sh android-mount-mu300root.sh switch.sh in");
+        appendUnknownProbe(s, "\"$d\"", "android-web.sh storage.sh android-boot-image.sh android-mount-mu300root.sh android-usb.sh switch.sh in");
         s.append("for f in \"$d\"/.[!.]* \"$d\"/..?*; do [ -e \"$f\" ] || [ -L \"$f\" ] || continue; echo 'MU300-OTG-CLEAN|UNKNOWN|stage'; done; ");
         s.append("if [ -d \"$i\" ] && [ ! -L \"$i\" ]; then for f in \"$i\"/.[!.]* \"$i\"/..?*; do [ -e \"$f\" ] || [ -L \"$f\" ] || continue; echo 'MU300-OTG-CLEAN|UNKNOWN|in'; done; fi");
         return s.toString();
@@ -103,7 +103,7 @@ final class TargetStageCleanup {
         if (path == null || path.length() > 180 || path.contains("..") || path.contains("|") || path.contains("/") && !path.startsWith("in/")) return false;
         if (path.startsWith("in/")) {
             String name = path.substring(3);
-            return "answers.conf".equals(name) || InstallerProtocol.safeZipName(name);
+            return "answers.conf".equals(name) || InstallerProtocol.safeInstallName(name);
         }
         for (String name : HELPERS) if (name.equals(path)) return true;
         return false;

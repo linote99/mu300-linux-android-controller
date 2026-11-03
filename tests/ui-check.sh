@@ -49,4 +49,19 @@ check "local cleanup entry is above the friend links" python3 -c 'import pathlib
 check "local cleanup preserves incomplete records and ADB keys" grep -Fq '"installed".equals(j.optString("state", ""))' "$ROOT/app/src/main/java/org/linote/mu300controller/CleanupActivity.java" && grep -Fq 'adbkey / adbkey.pub' "$ROOT/app/src/main/java/org/linote/mu300controller/CleanupActivity.java"
 check "completed recovery records require verified ZIP export before deletion" grep -Fq 'if (backups && !exportVerified)' "$ROOT/app/src/main/java/org/linote/mu300controller/CleanupActivity.java" && grep -Fq 'verifyZip(uri)' "$ROOT/app/src/main/java/org/linote/mu300controller/CleanupActivity.java" && grep -Fq 'recordMatchesExport(record)' "$ROOT/app/src/main/java/org/linote/mu300controller/CleanupActivity.java"
 check "local cleanup Activity is internal-only" grep -Fq 'android:name="org.linote.mu300controller.CleanupActivity" android:exported="false"' "$ROOT/app/src/main/AndroidManifest.xml"
+check "retired kernel 7.2 is not offered as a ZIP choice" bash -c '! grep -qE "\"7\.2" "$1"' _ "$M"
+check "kernel list keeps the three kernels upstream still ships" grep -Fq '"5.4（厂商内核）", "6.18 LTS", "7.3（较新，测试较少）"' "$M"
+check "six upstream device scripts are staged to the target" grep -Fq '"android-mount-mu300root.sh", "android-usb.sh", "switch.sh"}' "$W"
+check "custom ZIP entry is hidden unless advanced mode is on" grep -Fq 'customZipCard.setVisibility(advancedOn ? View.VISIBLE : View.GONE);' "$M"
+check "custom ZIP uses the document picker and the same helper transfer" grep -Fq 'Intent.ACTION_OPEN_DOCUMENT' "$M" && grep -Fq 'customZipButton' "$M"
+check "turning advanced off discards the selected custom ZIP" grep -Fq 'clearCustomZip("已关闭高级功能；' "$M"
+check "custom ZIP keeps the target-side manifest and hash verification" grep -Fq 'acceptCustomZip(uri);' "$M" && grep -Fq 'client.take(zip,name,hash,new AdbConnection.Progress()' "$M"
+check "make-room records the internal disk it was prepared on" grep -Fq 'record.put("disk_name",p.internal.name())' "$ROOT/app/src/main/java/org/linote/mu300controller/MakeRoomTransaction.java" && grep -Fq 'new GptTable(head,tail,sectors,disk.blockBytes())' "$ROOT/app/src/main/java/org/linote/mu300controller/MakeRoomPreflight.java"
+check "no card() view is attached to the page twice" python3 -c '
+import pathlib,re
+s=pathlib.Path(__import__("sys").argv[1]).read_text()
+names=set(re.findall(r"(\w+)\s*=\s*card\(", s))
+bad=[n for n in names if re.search(r"\bpage\.addView\("+n+r"\b", s)]
+assert not bad, "card() 已经把视图挂到 page，再 addView 会启动即崩：" + ",".join(sorted(bad))
+' "$M"
 echo "ui check: $pass passed"

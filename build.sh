@@ -3,13 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 bash ./tests/run-synthetic.sh
 SDK=${ANDROID_HOME:-/workspace/.android-sdk}
-BT="$SDK/build-tools/34.0.0"
+BT_VER=${BUILD_TOOLS_VERSION:-34.0.0}
+BT="$SDK/build-tools/$BT_VER"
 PLATFORM="$SDK/platforms/android-35"
 JAR="$PLATFORM/android.jar"
 OUT=build
 APP=app/src/main
-VERSION_NAME=0.4.0
-VERSION_CODE=13
+VERSION_NAME=0.5.0
+VERSION_CODE=14
 PACKAGE=org.linote.mu300controller
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$BT/core-lambda-stubs.jar" "$JAR"; do
     [[ -e "$f" ]] || { echo "缺少 Android 构建工具：$f" >&2; exit 1; }

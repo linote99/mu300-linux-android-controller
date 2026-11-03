@@ -46,3 +46,17 @@ At the time of inspection the official latest tag was `v2026.10.26.1`. Current M
 - 最新本地源码相应位置：<https://github.com/dikeckaan/mu300-linux/blob/main/tools/android-web.sh> 的 `status`/`region_probe`/`region_find_existing`；<https://github.com/dikeckaan/mu300-linux/blob/main/tools/storage.sh> 的空闲区 16 点采样与 region bounds。
 - APK 的 make-room 首次预检要求 helper status 与 Java GPT/sysfs 两方 geometries 相同、`last_end` 等于 GPT 最后一分区 end+1、`mu300root` 分区数为 0、没有 `/data` foreign image、没有 existing Linux filesystem，并独立 raw-read 16 点确认目标 region 每点仅为 NUL/0xFF；unknown dirty 值按 fail-closed 处理。
 - Python/Android identity JSON 采用有序键与紧凑编码；local recovery 每次重用前复核完整备份及 SHA256SUMS、ZIP SHA、system/manifest、设备 serial/CID/node、slot、GPT usable range、marker、BCB 和 region geometry。源码参考版本为当日克隆的上游 main；正式交付前需固定 commit SHA，防止分支变化。
+
+
+## 上游同步记录（2026-11-03）
+
+- 对齐的上游发布：`v2026.11.02.1`，`target_commitish` = `041819a4c75e9244fa42e1e405212f8d61e5fed5`（发布 2026-11-02）。此前实现的参考版本是 `v2026.10.26.1`。
+- 内核 7.2 退役：上游 `docs/INSTALLER-AUTOMATION.md` 的 `MU300_ANS_KERNEL` 只接受 `5.4`/`6.18`/`7.3`，7.2 按 7.3 处理并附提示；发布资产共 11 个 Magisk ZIP（openwrt/openwrt-luci/ubuntu-24.04 各 3 个内核，ubuntu-26.04 只有 6.18/7.3）。
+- 设备脚本 6 个：新增 `tools/android-usb.sh`；`switch.sh` 的来源路径已迁到 `android/magisk/mu300-linux-switch/switch.sh`。`android-web.sh` 的 `usb` 子命令输出 `MU300-WEB-USB switch|keep|skip CONFIG BOOT_ID`，本版仅在传输层对齐，UI 未提供该动作。
+- 内部磁盘（issue #396）：`tools/storage.sh` 新增 `internal_disk`，`android-web.sh`/`android-mount-mu300root.sh` 内联同一段探测；IDISK 取 misc 所在磁盘，ILBS 取 `queue/logical_block_size`，4096 块时 `GPT_HEAD=48`/`GPT_TAIL=40`（仍是 512 字节扇区口径）。dd 一律 `bs=512`，只换设备名与扇区数。
+- `tools/resize-last-partition.py` 的口径：所有对外数字都是 512 字节扇区；`k = lbs/512`，主头在偏移 `lbs`，条目偏移 `entries_lba*lbs`，备份头在转储最后一个块；条目 LBA 折算为 `first*k` 与 `(last+1)*k-1`；`usable_end = (ph.last+1)*k-1`；改末端要求 `(new_last+1)%k==0`，磁盘扇区数必须是 k 的整数倍。APK 的 `GptTable` 照此实现，并额外要求 sysfs 声明的块大小与转储中主头位置一致，否则 fail-closed。
+- region 边界：上游 `resume_region`/`storage.sh` 为 `((disk - GPT_TAIL - 1)/4096 - 1)*4096`；`region_in_bounds` 用 `disk - GPT_TAIL - 1`。
+- 设备身份：`tools/resume.sh` 的 `resume_facts` 里 UFS 没有 CID，改用 `string_descriptors` 的 `manufacturer:serial`，取 `sha256("ufs:"+该串)` 的前 32 位十六进制；节点合法形式为 `mmcblk[0-9]p[0-9]*` 或 `sd[a-z][0-9]*`。APK 另加一条上游没有的约束：userdata 节点必须属于探测到的那块磁盘。
+- helper 的文件名规则：`take` 要求 `name_ok` 且匹配 `mu300-magisk-*.zip`；`ZIP_MAX` 默认 314572800（300 MiB）。自定义 ZIP 路径因此只能放宽“是否在当前官方发布清单内”，不能放宽“文件名形状”，否则设备直接 `bad-name`。
+- 构建：JDK 21 产物会被 build-tools 34 的 d8（R8 8.2.2）拒绝（`String.length()` NPE）；build-tools 35 的 d8 正常。`build.sh`/`verify-build.sh` 的 build-tools 版本现可用 `BUILD_TOOLS_VERSION` 覆盖，默认仍是 34.0.0。另注意 build-tools 35 的 `aapt2 dump badging` 把 `sdkVersion:` 改为 `minSdkVersion:`。
+- 本仓库仍未在真实 Android/U30 Air/MU300 设备上验证；以上都是代码与仿真层面的对齐。

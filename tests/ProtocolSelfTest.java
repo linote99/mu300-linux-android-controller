@@ -32,6 +32,16 @@ public final class ProtocolSelfTest {
         plan.remove("bootchain");ok(!InstallerProtocol.completePlan(plan),"missing machine plan field rejected");
         ok(InstallerProtocol.safeZipName("mu300-magisk-v2026.10.26.1-openwrt-k5.4.zip"),"official ZIP name accepted");
         ok(!InstallerProtocol.safeZipName("../../answers.zip")&&!InstallerProtocol.safeArgument("bad/name"),"path-like helper args rejected");
+        // the upstream helper's own take rule: name_ok and mu300-magisk-*.zip - a custom ZIP must satisfy it
+        ok(InstallerProtocol.safeCustomZipName("mu300-magisk-v2026.11.02.1-openwrt-k7.3.zip"),"a release-shaped custom ZIP name is accepted");
+        ok(InstallerProtocol.safeCustomZipName("mu300-magisk-2026.11.02-rc1-ubuntu-24.04-k6.18.zip"),"a custom ZIP need not carry a v-prefixed tag");
+        ok(!InstallerProtocol.safeZipName("mu300-magisk-2026.11.02-rc1-openwrt-k5.4.zip"),"but it is still not an official release-list name");
+        ok(!InstallerProtocol.safeCustomZipName("my-build.zip"),"the helper would refuse a name without the mu300-magisk- prefix");
+        ok(InstallerProtocol.safeCustomZipName("mu300-magisk-v1.zip"),"the shortest release-shaped name still passes");
+        ok(!InstallerProtocol.safeCustomZipName("mu300-magisk-x.tar.gz"),"a ZIP must keep its .zip suffix");
+        ok(!InstallerProtocol.safeCustomZipName("mu300-magisk-../x.zip"),"a custom name with .. is refused");
+        ok(!InstallerProtocol.safeCustomZipName("mu300-magisk-bad name.zip"),"a custom name with a space is refused");
+        ok(!InstallerProtocol.safeCustomZipName(".mu300-magisk-x.zip"),"a custom name may not start with a dot");
         String answers=InstallerAnswers.forSingleSystem(true,5,true,true,false);
         ok(answers.contains("MU300_MODE=update")&&answers.contains("MU300_BOOT=linux")&&answers.contains("MU300_BOOT_ATTEMPTS=5"),"single-system answers");
         ok(!answers.contains("MU300_REGION_OVERWRITE"),"normal install never sets overwrite authorization");

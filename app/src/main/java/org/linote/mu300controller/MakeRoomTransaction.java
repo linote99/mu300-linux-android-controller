@@ -58,16 +58,16 @@ final class MakeRoomTransaction {
         String localZipSha=shaFile(selectedZip);
         if (!expectedZipSha.equals(localZipSha)) throw new IllegalStateException("本地 ZIP SHA-256 与官方校验值不一致；未写入设备。");
         if (!system.equals(systemFromManifest(selectedZip))) throw new IllegalStateException("所选 ZIP 的系统与安装问卷不一致。");
-        MakeRoomProtocol.Split split=MakeRoomProtocol.split(gibText,p.diskSectors,p.userdata.first,p.gpt.usableEnd(),system);
+        MakeRoomProtocol.Split split=MakeRoomProtocol.split(gibText,p.diskSectors,p.userdata.first,p.gpt.usableEnd(),system,p.internal);
         GptTable modified=p.gpt.resizeUserdataEnd(split.newUserdataEnd);
         modified.verifyFreeRegion(split.regionStart,split.regionEnd);
         String identity=identity(selectedZip);
         String token=randomToken();
 
-        long expectedBackups=34L*512+33L*512+4096;
+        long expectedBackups=(long)p.internal.headBytes()+p.internal.tailBytes()+4096;
         Map<String,Long> partitionSizes=new java.util.HashMap<>();
         for(String part:PARTITIONS) for(String slot:new String[]{"a","b"}) {
-            String name=part+"_"+slot; long bytes=partitionBytes(name);
+            String name=part+"_"+slot; long bytes=partitionBytes(p.internal,name);
             if(bytes<=0||bytes>MAX_PARTITION_BACKUP) throw new IllegalStateException("上游必需备份分区 "+name+" 的大小无效或超过 512 MiB；未写入设备。");
             partitionSizes.put(name,bytes); expectedBackups=Math.addExact(expectedBackups,bytes);
         }
@@ -107,6 +107,8 @@ final class MakeRoomTransaction {
         record.put("format",1); record.put("state","prepared-request"); record.put("created",java.time.Instant.now().toString());
         record.put("serial",p.serial); record.put("slot",p.slot); record.put("cid",p.cid); record.put("node",p.node);
         record.put("start",p.userdata.first); record.put("size",p.userdataSize); record.put("disk",p.diskSectors);
+        record.put("disk_name",p.internal.name()); record.put("block_bytes",p.internal.blockBytes());
+        record.put("gpt_head",p.internal.headSectors()); record.put("gpt_tail",p.internal.tailSectors());
         record.put("target",split.userdataSectors); record.put("need",split.regionSectors); record.put("usable_end",p.gpt.usableEnd());
         record.put("gpt_first",p.userdata.first); record.put("gpt_end",split.newUserdataEnd);
         record.put("region_start",split.regionStart); record.put("region_end",split.regionEnd);
@@ -135,16 +137,16 @@ final class MakeRoomTransaction {
 
             // Strict upstream order: backup GPT first, then primary GPT. Never reverse these writes.
             blockWritesStarted=true;
-            runRoot("dd if="+q(tmpDir+"/new.tail")+" of=/dev/block/mmcblk0 bs=512 seek="+(p.diskSectors-33)+" conv=fsync 2>/dev/null");
-            runRoot("dd if="+q(tmpDir+"/new.head")+" of=/dev/block/mmcblk0 bs=512 conv=fsync 2>/dev/null");
-            byte[] readHead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 count=34 2>/dev/null'",34*512);
-            byte[] readTail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 skip="+(p.diskSectors-33)+" count=33 2>/dev/null'",33*512);
-            GptTable readBack=new GptTable(readHead,readTail,p.diskSectors);
+            runRoot("dd if="+q(tmpDir+"/new.tail")+" of="+p.internal.devicePath()+" bs=512 seek="+(p.diskSectors-p.internal.tailSectors())+" conv=fsync 2>/dev/null");
+            runRoot("dd if="+q(tmpDir+"/new.head")+" of="+p.internal.devicePath()+" bs=512 conv=fsync 2>/dev/null");
+            byte[] readHead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 count="+p.internal.headSectors()+" 2>/dev/null'",p.internal.headBytes());
+            byte[] readTail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 skip="+(p.diskSectors-p.internal.tailSectors())+" count="+p.internal.tailSectors()+" 2>/dev/null'",p.internal.tailBytes());
+            GptTable readBack=new GptTable(readHead,readTail,p.diskSectors,p.internal.blockBytes());
             if(readBack.userdataLast().last!=split.newUserdataEnd) throw new IllegalStateException("GPT 写入后 userdata end 与计划不符；未写入令牌或 recovery 请求。不要关机。");
             readBack.verifyFreeRegion(split.regionStart,split.regionEnd);
 
-            runRoot("dd if="+q(tmpDir+"/marker.bin")+" of=/dev/block/mmcblk0 bs=512 seek="+split.regionStart+" count=8 conv=notrunc,fsync 2>/dev/null");
-            byte[] markerRead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 skip="+split.regionStart+" count=8 2>/dev/null'",4096);
+            runRoot("dd if="+q(tmpDir+"/marker.bin")+" of="+p.internal.devicePath()+" bs=512 seek="+split.regionStart+" count=8 conv=notrunc,fsync 2>/dev/null");
+            byte[] markerRead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 skip="+split.regionStart+" count=8 2>/dev/null'",4096);
             if(!Arrays.equals(markerRead,MakeRoomProtocol.marker(token))) throw new IllegalStateException("GPT 已更改但 token read-back 失败；misc 尚未改变，Android 数据仍未重置。不要关机；保留 transaction.json 和备份。");
 
             runRoot("dd if="+q(tmpDir+"/bcb.bin")+" of=/dev/block/by-name/misc bs=2048 count=1 conv=notrunc,fsync 2>/dev/null");
@@ -193,10 +195,11 @@ final class MakeRoomTransaction {
         if(!r.zipSha().equals(zipSha)) throw new IllegalStateException("本地保存的 ZIP 与事务 SHA-256 不符；不继续。");
         if(!r.system().equals(systemFromManifest(r.zip))) throw new IllegalStateException("恢复事务系统与本地 ZIP manifest 不符；不继续。");
         String identity=identity(r.zip);
-        long disk=p.diskSectors;
-        byte[] head=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 count=34 2>/dev/null'",34*512);
-        byte[] tail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 skip="+(disk-33)+" count=33 2>/dev/null'",33*512);
-        GptTable g=new GptTable(head,tail,disk); GptTable.Partition ud=g.userdataLast();
+        InternalDisk disk=p.internal;
+        long diskSectors=p.diskSectors;
+        byte[] head=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 count="+disk.headSectors()+" 2>/dev/null'",disk.headBytes());
+        byte[] tail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 skip="+(diskSectors-disk.tailSectors())+" count="+disk.tailSectors()+" 2>/dev/null'",disk.tailBytes());
+        GptTable g=new GptTable(head,tail,diskSectors,disk.blockBytes()); GptTable.Partition ud=g.userdataLast();
         JSONObject region=status.optJSONObject("region"); if(region==null) throw new IllegalStateException("helper 未报告恢复后的 region");
         long off=region.optLong("off",-1), bytes=region.optLong("size",-1);
         if(off<0||bytes<=0||off%512!=0||bytes%512!=0) throw new IllegalStateException("恢复后的 region offset/size 无效");
@@ -206,14 +209,14 @@ final class MakeRoomTransaction {
         g.verifyFreeRegion(regionStart,regionEnd);
         if(status.optLong("last_end",-1)!=Math.addExact(ud.last,1L)) throw new IllegalStateException("helper last_end 与恢复后 GPT 最后一分区不符");
         JSONObject diskInfo=status;
-        if(diskInfo.optLong("disk",-1)!=disk) throw new IllegalStateException("helper 与重新读取的 eMMC sector 数不符");
+        if(diskInfo.optLong("disk",-1)!=diskSectors) throw new IllegalStateException("helper 与重新读取的 "+disk.name()+" sector 数不符");
         long oldRegionStart=longField(r.json,"region_start");
-        byte[] marker=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/mmcblk0 bs=512 skip="+oldRegionStart+" count=8 2>/dev/null'",4096);
+        byte[] marker=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 skip="+oldRegionStart+" count=8 2>/dev/null'",4096);
         byte[] misc=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null'",2048);
         Map<String,String> f=new java.util.HashMap<>();
         f.put("serial",p.serial); f.put("slot",p.slot); f.put("cid",p.cid); f.put("node",p.node);
         f.put("start",Long.toString(p.userdataStart)); f.put("disk",Long.toString(p.diskSectors));
-        MakeRoomProtocol.Facts facts=new MakeRoomProtocol.Facts(f,p.userdataSize,p.diskSectors,ud.first,ud.last,g.usableEnd(),regionStart,regionEnd);
+        MakeRoomProtocol.Facts facts=new MakeRoomProtocol.Facts(f,p.userdataSize,p.diskSectors,ud.first,ud.last,g.usableEnd(),regionStart,regionEnd,disk);
         Map<String,String> txMap=new java.util.HashMap<>();
         for(java.util.Iterator<String> it=r.json.keys();it.hasNext();) { String k=it.next(); Object v=r.json.opt(k); txMap.put(k,String.valueOf(v)); }
         MakeRoomProtocol.validate(txMap,facts,marker,misc,identity,BuildInfo.VERSION_NAME);
@@ -223,9 +226,9 @@ final class MakeRoomTransaction {
         r.json.put("state","installed"); r.json.put("installed_at",java.time.Instant.now().toString()); atomicSave(r.transaction,r.json);
     }
 
-    private long partitionBytes(String name) throws Exception {
+    private long partitionBytes(InternalDisk disk,String name) throws Exception {
         if(!name.matches("[a-z0-9]+_[ab]")) throw new IllegalArgumentException("invalid partition name");
-        String script="set -e; d=$(readlink -f /dev/block/by-name/"+name+"); n=${d##*/}; case $n in mmcblk0p[0-9]*) ;; *) exit 41 ;; esac; cat /sys/class/block/$n/size";
+        String script="set -e; d=$(readlink -f /dev/block/by-name/"+name+"); n=${d##*/}; case $n in "+disk.partitionPrefix()+"[0-9]*) ;; *) exit 41 ;; esac; cat /sys/class/block/$n/size";
         List<String> lines=new ArrayList<>(); int rc=conn.shell("su -c "+MakeRoomPreflight.quote(script),lines::add,30000);
         if(rc!=0||lines.isEmpty()) throw new IllegalStateException("无法读取 "+name+" 分区大小；未写入设备。");
         try { long sectors=Long.parseLong(lines.get(lines.size()-1).trim()); return Math.multiplyExact(sectors,512L); }

@@ -39,6 +39,19 @@ final class InstallerProtocol {
         return s != null && s.matches("mu300-magisk-v[0-9][A-Za-z0-9._-]{0,80}\\.zip") && !s.contains("..");
     }
 
+    /**
+     * A ZIP the user picked themselves. It still has to pass the upstream helper's own take rule
+     * (name_ok plus the mu300-magisk-*.zip shape), or the device answers bad-name after a whole USB transfer.
+     */
+    static boolean safeCustomZipName(String s) {
+        if (s == null || !s.matches("[0-9A-Za-z._-]{1,140}")) return false;
+        if (s.contains("..") || s.startsWith(".") || s.startsWith("-")) return false;
+        return s.startsWith("mu300-magisk-") && s.endsWith(".zip") && s.length() > "mu300-magisk-.zip".length();
+    }
+
+    /** A name the helper will accept for take / run: an official release ZIP or a release-shaped custom one. */
+    static boolean safeInstallName(String s) { return safeZipName(s) || safeCustomZipName(s); }
+
     static boolean safeSha256(String s) { return s != null && s.matches("[0-9a-f]{64}"); }
 
     static boolean completePlan(Map<String,String> values) {

@@ -22,8 +22,9 @@ import java.util.Map;
 final class WebInstallerClient {
     static final String STAGE = "/data/local/tmp/mu300-web";
     private static final String ASSET_DIR = "upstream/device/";
+    /* upstream site/tools/stage.sh stages these six scripts to the device since v2026.11.02.1 */
     private static final String[] FILES = {"android-web.sh", "storage.sh", "android-boot-image.sh",
-            "android-mount-mu300root.sh", "switch.sh"};
+            "android-mount-mu300root.sh", "android-usb.sh", "switch.sh"};
     private static final long MAX_SCRIPT_BYTES = 256 * 1024;
 
     interface LineListener { void onLine(String line, InstallerProtocol.Event event); }
@@ -97,7 +98,7 @@ final class WebInstallerClient {
     }
 
     ZipManifest take(File zip, String name, String sha256, AdbConnection.Progress progress, Runnable onUploaded) throws Exception {
-        if (!InstallerProtocol.safeZipName(name) || !InstallerProtocol.safeSha256(sha256))
+        if (!InstallerProtocol.safeInstallName(name) || !InstallerProtocol.safeSha256(sha256))
             throw new IllegalArgumentException("ZIP 文件名或 SHA-256 不符合上游协议");
         File inbox = new File(context.getCacheDir(), "mu300-web-in-" + name);
         try {
@@ -141,7 +142,7 @@ final class WebInstallerClient {
     }
 
     void start(String kind, String name) throws Exception {
-        if (!("plan".equals(kind) || "install".equals(kind)) || !InstallerProtocol.safeZipName(name))
+        if (!("plan".equals(kind) || "install".equals(kind)) || !InstallerProtocol.safeInstallName(name))
             throw new IllegalArgumentException("上游 job 参数不合法");
         List<String> lines = invoke(new String[]{"run", kind, name}, null, null, 60000);
         if (!containsPrefix(lines, "MU300-WEB-JOB started " + kind))

@@ -10,6 +10,7 @@ import java.util.zip.CRC32;
 
 public final class SyntheticSelfTest {
     private static final int S=512,N=128,E=128;
+    private static final InternalDisk EMMC=InternalDisk.of("mmcblk0","512");
     private static void ok(boolean b,String m){if(!b)throw new AssertionError(m);}
     private static void throwsIt(Runnable r,String m){try{r.run();}catch(RuntimeException expected){return;}throw new AssertionError(m);}
     private static long crc(byte[] b,int off,int n){CRC32 c=new CRC32();c.update(b,off,n);return c.getValue();}
@@ -44,7 +45,8 @@ public final class SyntheticSelfTest {
         r.put("node","mmcblk0p3");r.put("start","10000");r.put("size","101482496");r.put("disk","122159104");r.put("target","101482496");
         r.put("usable_end","122155070");r.put("region_start","113762304");r.put("region_end","122150912");r.put("need","8388608");
         r.put("gpt_first","10000");r.put("gpt_end","101492495");r.put("system","openwrt");r.put("token","0123456789abcdef0123456789abcdef");
-        r.put("identity","abc123");r.put("controller_version","0.3.0");return r;
+        r.put("identity","abc123");r.put("controller_version","0.3.0");
+        r.put("disk_name",EMMC.name());r.put("block_bytes",Integer.toString(EMMC.blockBytes()));r.put("gpt_head",Integer.toString(EMMC.headSectors()));r.put("gpt_tail",Integer.toString(EMMC.tailSectors()));return r;
     }
     private static Map<String,String> facts(){
         Map<String,String> v=new HashMap<>();v.put("serial","serial1");v.put("slot","a");v.put("cid","0123456789abcdef0123456789abcdef");
@@ -55,7 +57,7 @@ public final class SyntheticSelfTest {
         r.put("part","0");r.put("part_fs","none");r.put("part_count","0");r.put("foreign_image","0");return r;
     }
     private static MakeRoomProtocol.Facts factSet(Map<String,String> v,long first,long end,long rs,long re){
-        return new MakeRoomProtocol.Facts(v,101482496L,122159104L,first,end,122155070L,rs,re);
+        return new MakeRoomProtocol.Facts(v,101482496L,122159104L,first,end,122155070L,rs,re,EMMC);
     }
     public static void main(String[] args){
         long disk=122159104L;byte[][] b=fixture(disk,false);GptTable g=new GptTable(b[0],b[1],disk);
@@ -76,15 +78,15 @@ public final class SyntheticSelfTest {
         throwsIt(()->shrunk.verifyFreeRegion(113758200L,122150912L),"region overlapping userdata rejected");
         throwsIt(()->shrunk.verifyFreeRegion(113762304L,122159072L),"region reaching backup GPT rejected");
 
-        long first=12275712L,usable=122155007L;MakeRoomProtocol.Split s=MakeRoomProtocol.split("4",disk,first,usable,"openwrt");
+        long first=12275712L,usable=122155007L;MakeRoomProtocol.Split s=MakeRoomProtocol.split("4",disk,first,usable,"openwrt",EMMC);
         ok(s.regionSectors==4L*1024*1024*1024/512&&s.regionSectors%4096==0,"canonical 4 GiB request follows upstream 2 MiB reserve/alignment");
         ok(s.userdataSectors*512>=4L*1024*1024*1024,"Android keeps at least 4 GiB");
-        MakeRoomProtocol.Split small=MakeRoomProtocol.split("0.79",disk,first,usable,"openwrt");ok(small.regionBytes>=800L*1024*1024,"0.79 GiB request leaves an OpenWrt-sized region");
-        throwsIt(()->MakeRoomProtocol.split("0.79",disk,first,usable,"ubuntu"),"Ubuntu minimum enforced");
-        throwsIt(()->MakeRoomProtocol.split("50",disk,first,usable,"openwrt"),"4 GiB Android reserve enforced");
-        throwsIt(()->MakeRoomProtocol.split("1e2",disk,first,usable,"openwrt"),"scientific notation rejected");
-        throwsIt(()->MakeRoomProtocol.split("-1",disk,first,usable,"openwrt"),"negative requested size rejected");
-        throwsIt(()->MakeRoomProtocol.split("4.00001",disk,first,usable,"openwrt"),"more than four decimals rejected");
+        MakeRoomProtocol.Split small=MakeRoomProtocol.split("0.79",disk,first,usable,"openwrt",EMMC);ok(small.regionBytes>=800L*1024*1024,"0.79 GiB request leaves an OpenWrt-sized region");
+        throwsIt(()->MakeRoomProtocol.split("0.79",disk,first,usable,"ubuntu",EMMC),"Ubuntu minimum enforced");
+        throwsIt(()->MakeRoomProtocol.split("50",disk,first,usable,"openwrt",EMMC),"4 GiB Android reserve enforced");
+        throwsIt(()->MakeRoomProtocol.split("1e2",disk,first,usable,"openwrt",EMMC),"scientific notation rejected");
+        throwsIt(()->MakeRoomProtocol.split("-1",disk,first,usable,"openwrt",EMMC),"negative requested size rejected");
+        throwsIt(()->MakeRoomProtocol.split("4.00001",disk,first,usable,"openwrt",EMMC),"more than four decimals rejected");
         MakeRoomProtocol.RegionStatus rs=MakeRoomProtocol.validateEmptyRegionStatus(emptyRegion());
         ok(rs.offset==113762304L&&rs.size==8388608L&&rs.dirty==0,"explicit empty region status accepted");
         Map<String,String> markedRegion=emptyRegion();markedRegion.put("dirty","16");

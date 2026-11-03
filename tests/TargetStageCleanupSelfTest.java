@@ -40,12 +40,24 @@ public final class TargetStageCleanupSelfTest {
                 && TargetStageCleanup.inspectCommand().contains("if [ -L \"$f\" ]")
                 && delete.contains("[ ! -L \"$f\" ]"), "scanner reports links and delete refuses to follow them");
 
+        // upstream's site/tools/stage.sh pushes six device scripts since v2026.11.02.1; the scanner must know all of them
+        String[] staged = {"android-web.sh", "storage.sh", "android-boot-image.sh",
+                "android-mount-mu300root.sh", "android-usb.sh", "switch.sh"};
+        for (String name : staged)
+            ok(TargetStageCleanup.inspectCommand().contains(name), "the staging scan knows the helper " + name);
+        TargetStageCleanup.Inventory usb = TargetStageCleanup.parse(Arrays.asList(
+                "MU300-OTG-CLEAN|ROOT|OK", "MU300-OTG-CLEAN|FILE|android-usb.sh|3790"));
+        ok(usb.canClean() && usb.files.size() == 1, "the new android-usb.sh is a known cleanable stage file");
+
         TargetStageCleanup.Inventory unknown = TargetStageCleanup.parse(Arrays.asList(
                 "MU300-OTG-CLEAN|ROOT|OK", "MU300-OTG-CLEAN|FILE|android-web.sh|1", "MU300-OTG-CLEAN|UNKNOWN|in"));
         ok(!unknown.canClean(), "unknown target directory entry blocks cleanup");
         TargetStageCleanup.Inventory link = TargetStageCleanup.parse(Arrays.asList(
                 "MU300-OTG-CLEAN|ROOT|OK", "MU300-OTG-CLEAN|FILE|android-web.sh|1", "MU300-OTG-CLEAN|UNSAFE|in/answers.conf"));
         ok(!link.canClean(), "symlink/untrusted target entry blocks cleanup");
+        TargetStageCleanup.Inventory custom = TargetStageCleanup.parse(Arrays.asList(
+                "MU300-OTG-CLEAN|ROOT|OK", "MU300-OTG-CLEAN|FILE|in/mu300-magisk-2026.11.02-rc1-openwrt-k5.4.zip|2048"));
+        ok(custom.canClean() && custom.files.size() == 1, "a custom release-shaped ZIP in the inbox is a known file");
         TargetStageCleanup.Inventory missing = TargetStageCleanup.parse(Collections.singletonList("MU300-OTG-CLEAN|ROOT|MISSING"));
         ok(!missing.rootExists && !missing.canClean(), "missing staging directory is an empty safe result");
         throwsIt(() -> TargetStageCleanup.deleteCommand(unknown), "cannot generate delete command for unknown entries");
