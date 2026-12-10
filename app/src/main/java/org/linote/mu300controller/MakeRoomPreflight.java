@@ -37,7 +37,7 @@ final class MakeRoomPreflight {
     /** Which disk the device really is, and how big its logical block is. Reads nothing but sysfs links. */
     static InternalDisk probeDisk(AdbConnection c) throws Exception {
         List<String> lines = new ArrayList<>();
-        int rc = c.shell("su -c " + quote(InternalDisk.probeScript()), lines::add, 30000);
+        int rc = c.shell(c.rootCommand(InternalDisk.probeScript()), lines::add, 30000);
         if (rc != 0) throw new IllegalStateException("无法读取目标的内部磁盘信息；未对设备做任何写入。");
         InternalDisk disk;
         try { disk = InternalDisk.parseProbe(lines); }
@@ -49,7 +49,7 @@ final class MakeRoomPreflight {
     static String[] readSerialCid(AdbConnection c) throws Exception {
         InternalDisk disk = probeDisk(c);
         List<String> lines = new ArrayList<>();
-        int rc = c.shell("su -c " + quote(identityScript()), lines::add, 30000);
+        int rc = c.shell(c.rootCommand(identityScript()), lines::add, 30000);
         if (rc != 0) throw new IllegalStateException("无法读取目标序列号与内部磁盘身份");
         java.util.Map<String,String> v = parse(lines);
         String serial = req(v,"SERIAL");
@@ -74,9 +74,11 @@ final class MakeRoomPreflight {
     static Result inspectForResume(AdbConnection c, JSONObject status) throws Exception { return inspect(c, status, false); }
 
     private static Result inspect(AdbConnection c, JSONObject status, boolean preparing) throws Exception {
-        InternalDisk disk = probeDisk(c);
         String device = status.optString("device", "");
-        if (!("f50".equals(device) || "u30air".equals(device))) throw new IllegalStateException("官方 helper 未识别为 F50/MU300 或 U30 Air；禁止 userdata 缩容。");
+        String model = status.optString("model", ""), product = status.optString("product", "");
+        if (!MakeRoomDevicePolicy.allows(device, model, product))
+            throw new IllegalStateException(MakeRoomDevicePolicy.refusal(device, model, product));
+        InternalDisk disk = probeDisk(c);
         if (status.optInt("slots_ok", 0) != 1 || status.optInt("magiskboot", 0) != 1 || !"magisk".equals(status.optString("root_kind", "")))
             throw new IllegalStateException("需要已授权 Magisk root、magiskboot 且 A/B 启动槽状态明确。");
         JSONObject misc = status.optJSONObject("misc");
@@ -97,7 +99,7 @@ final class MakeRoomPreflight {
                 + "echo SOURCE=$(awk '$2==\"/data\" {print $1; exit}' /proc/mounts); "
                 + "echo MAGIC=$(dd if=$d bs=1 skip=1024 count=4 2>/dev/null | od -An -tx1 | tr -d ' \\n'); "
                 + "echo EXT=$(dd if=$d bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n')";
-        int rc = c.shell("su -c " + quote(script), lines::add, 30000);
+        int rc = c.shell(c.rootCommand(script), lines::add, 30000);
         if (rc != 0) throw new IllegalStateException("读取 userdata/内部磁盘身份信息失败；未写入设备。");
         java.util.Map<String,String> v = parse(lines);
         String node=req(v,"NODE"), base=req(v,"BASE"), serial=req(v,"SERIAL"), slot=req(v,"SLOT");
@@ -124,8 +126,8 @@ final class MakeRoomPreflight {
         if (size <= 0 || sectors <= 0) throw new IllegalStateException("userdata/内部磁盘 sysfs geometry 无效。");
         long statusDisk=status.optLong("disk", -1);
         if (statusDisk != sectors) throw new IllegalStateException("helper 与 sysfs 报告的 "+disk.name()+" sector 数不一致。");
-        byte[] head=readRaw(c,"su -c 'dd if="+disk.devicePath()+" bs="+GptTable.SECTOR+" count="+disk.headSectors()+" 2>/dev/null'",disk.headBytes());
-        byte[] tail=readRaw(c,"su -c 'dd if="+disk.devicePath()+" bs="+GptTable.SECTOR+" skip="+(sectors-disk.tailSectors())+" count="+disk.tailSectors()+" 2>/dev/null'",disk.tailBytes());
+        byte[] head=readRaw(c,c.rootCommand("dd if="+disk.devicePath()+" bs="+GptTable.SECTOR+" count="+disk.headSectors()+" 2>/dev/null"),disk.headBytes());
+        byte[] tail=readRaw(c,c.rootCommand("dd if="+disk.devicePath()+" bs="+GptTable.SECTOR+" skip="+(sectors-disk.tailSectors())+" count="+disk.tailSectors()+" 2>/dev/null"),disk.tailBytes());
         GptTable gpt;
         try { gpt=new GptTable(head,tail,sectors,disk.blockBytes()); }
         catch (IllegalArgumentException e) { throw new IllegalStateException("内部磁盘 "+disk.name()+" 的 "+disk.blockBytes()+" 字节逻辑块与 GPT 转储不一致："+e.getMessage()); }
@@ -194,7 +196,7 @@ final class MakeRoomPreflight {
                     .append(" 2>/dev/null | tr -d '\\000\\377' | wc -c); [ \"$c\" -gt 0 ] && n=$((n+1)); ");
         }
         script.append("echo DIRTY=$n");
-        List<String> lines=new ArrayList<>();int rc=c.shell("su -c "+quote(script.toString()),lines::add,180000);
+        List<String> lines=new ArrayList<>();int rc=c.shell(c.rootCommand(script.toString()),lines::add,180000);
         if(rc!=0)throw new IllegalStateException("独立空闲区 raw sample 失败；拒绝继续。");
         for(String line:lines)if(line.startsWith("DIRTY="))try{int n=Integer.parseInt(line.substring(6).trim());if(n>=0&&n<=16)return n;}catch(NumberFormatException ignored){}
         throw new IllegalStateException("独立空闲区采样未返回有效计数；拒绝继续。");

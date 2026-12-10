@@ -9,6 +9,8 @@ javac -encoding UTF-8 -d "$T" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/GptTable.java" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/InternalDisk.java" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/MakeRoomProtocol.java" \
+  "$ROOT/app/src/main/java/org/linote/mu300controller/MakeRoomDevicePolicy.java" \
+  "$ROOT/app/src/main/java/org/linote/mu300controller/AdbRoot.java" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/MagiskVersion.java" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/RemoteJobState.java" \
   "$ROOT/app/src/main/java/org/linote/mu300controller/TargetStageCleanup.java" \
@@ -17,13 +19,17 @@ javac -encoding UTF-8 -d "$T" \
   "$ROOT/tests/TargetStageCleanupSelfTest.java" \
   "$ROOT/tests/DiskGeometrySelfTest.java" \
   "$ROOT/tests/InternalDiskSelfTest.java" \
-  "$ROOT/tests/MakeRoomRegionSelfTest.java"
+  "$ROOT/tests/MakeRoomRegionSelfTest.java" \
+  "$ROOT/tests/MakeRoomDevicePolicySelfTest.java" \
+  "$ROOT/tests/AdbRootSelfTest.java"
 java -cp "$T" org.linote.mu300controller.SyntheticSelfTest
 java -cp "$T" org.linote.mu300controller.ProtocolSelfTest
 java -cp "$T" org.linote.mu300controller.TargetStageCleanupSelfTest
 java -cp "$T" org.linote.mu300controller.DiskGeometrySelfTest
 java -cp "$T" org.linote.mu300controller.InternalDiskSelfTest
 java -cp "$T" org.linote.mu300controller.MakeRoomRegionSelfTest
+java -cp "$T" org.linote.mu300controller.MakeRoomDevicePolicySelfTest
+java -cp "$T" org.linote.mu300controller.AdbRootSelfTest
 # the embedded upstream device scripts must match their own manifest, and upstream stages exactly these six
 D="$ROOT/app/src/main/assets/upstream/device"
 [[ $(grep -c . "$D/SHA256SUMS") -eq 6 ]] || { echo "FAIL: SHA256SUMS 应为 6 条上游设备脚本" >&2; exit 1; }

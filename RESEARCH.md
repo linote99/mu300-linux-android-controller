@@ -25,13 +25,13 @@ The untouched `/workspace/openwrt-android-installer` contains generic ADB-over-U
 At the time of inspection the official latest tag was `v2026.10.26.1`. Current Magisk asset naming is `mu300-magisk-<tag>-<system>-k<kernel>.zip`; OS slugs include `openwrt`, `openwrt-luci`, `ubuntu-24.04`, and `ubuntu-26.04`; Ubuntu 26.04 has no 5.4 kernel ZIP. Latest release metadata and SHA256SUMS should be fetched dynamically at runtime and verified before transferring. Avoid pinning these current values into the app.
 
 
-## 本轮控制端实现（尚待完整构建与模拟审计）
+## 本轮控制端实现（已完成代码回归；未实机验证）
 
 - 新工程：`/workspace/mu300-linux-android-controller`，包名 `org.linote.mu300controller`；仅使用 USB Host ADB 控制目标，不会在控制端执行 root。
 - 当前移植代码以作者 `tools/android-web.sh`、`site/assets/web-installer/device.js`、`flow.js`、`app.js` 与 `docs/INSTALLER-AUTOMATION.md` 为协议来源；helper/checksum 随独立 APK 内嵌，ZIP 先验证 SHA256SUMS，再由 helper 接收、验证 manifest/SHA、dry-run 并展示参数计划，只有用户输入 `INSTALL` 后运行作者 helper 的正式 install job。
 - helper job 在 USB 断开后保留于目标；重连读取真实 job 状态并 follow 原任务，未知安装终态会锁定重复安装。密码只经 stdin 传输、不写事务/日志。
 - 新增 32GB userdata make-room 的只读预检、GPT 双表移植、容量计算、手机本地事务/15 项备份与 SHA256SUMS、marker/BCB/read-back 与 identity 恢复校验；目标 GPT 写入前必须检查目标新几何 free region。所有破坏性动作要求 ERASE 和后续单独确认重启。
-- 尚未在真实 Android/U30 Air/MU300 设备测试；Android/OTG 行为、ADB 授权/供电、helper shell 行为仍是仿真和代码审计范围，不能宣称实机可用。无真实设备连接、无发布。
+- 尚未在真实 Android/U30 Air/MU300 设备测试；Android/OTG 行为、ADB 授权/供电、helper shell 行为仍是仿真和代码审计范围，不能宣称实机可用。
 
 ## 上游 32GB userdata make-room 与续接（作者源码）
 
@@ -60,3 +60,14 @@ At the time of inspection the official latest tag was `v2026.10.26.1`. Current M
 - helper 的文件名规则：`take` 要求 `name_ok` 且匹配 `mu300-magisk-*.zip`；`ZIP_MAX` 默认 314572800（300 MiB）。自定义 ZIP 路径因此只能放宽“是否在当前官方发布清单内”，不能放宽“文件名形状”，否则设备直接 `bad-name`。
 - 构建：JDK 21 产物会被 build-tools 34 的 d8（R8 8.2.2）拒绝（`String.length()` NPE）；build-tools 35 的 d8 正常。`build.sh`/`verify-build.sh` 的 build-tools 版本现可用 `BUILD_TOOLS_VERSION` 覆盖，默认仍是 34.0.0。另注意 build-tools 35 的 `aapt2 dump badging` 把 `sdkVersion:` 改为 `minSdkVersion:`。
 - 本仓库仍未在真实 Android/U30 Air/MU300 设备上验证；以上都是代码与仿真层面的对齐。
+
+
+## 本地源码同步记录（2026-12-10）
+
+- 上游 GitHub Release API 确认 `v2026.12.09.1` 为预发布，`target_commitish` 为 `8fb6350518c6b49b983f6bff511704a2bc166488`：<https://api.github.com/repos/dikeckaan/mu300-linux/releases/tags/v2026.12.09.1>。本轮将该提交的 `tools/android-web.sh` 同步到 APK 内嵌脚本并更新 `SHA256SUMS`；Android 控制端仍动态读取上游正式 Release 的 ZIP，不把预发布包设为默认下载目标。
+- 官方 helper 对精确 `MU5352/MU5352 + ro.board.platform=ums9620` 的设备提示识别为 U30 Air，仅用于普通安装提示，最终仍由 helper 决定支持性。实验性 userdata 缩容 fail-closed：helper、model 与 product 必须各自属于同一组精确身份别名（F50、MU300 或旧 U30 Air）；仅子串相似、混合家族、MU5352/M3、未知型号或 helper 不匹配均拒绝。来源：<https://github.com/dikeckaan/mu300-linux/blob/8fb6350518c6b49b983f6bff511704a2bc166488/tools/android-web.sh>。
+- root 命令封装只探测并缓存 `/debug_ramdisk/su`、`/sbin/su`、`/system/xbin/su`、`/system/bin/su` 中实际存在的绝对路径；不使用 `command -v` 或裸 `su` 回退。探测失败或输出不在白名单时直接拒绝 root 操作；统一用于 helper 校验、预检、事务读写、空间查询和暂存清理。
+- UI 参考用户提供的 AirSIM 流程，复用系统深浅色、颜色 token、圆角卡片、主/次/危险按钮、禁用态和 Android 15 system-bar/cutout insets；继续使用现有 Java Views，未引入 Compose。v0.5.3 步骤二显示普通 OpenWrt 的标准 LuCI 管理页，以及 MU300 控制面板版的 Aurora 主题和专用管理页。
+- MiUIX 官方仓库将其说明为实验性 Compose Multiplatform UI 库：<https://github.com/compose-miuix-ui/miuix>。Sonatype 的 `miuix-core:0.9.4-rc01` 元数据列出 Kotlin 2.4.10 与 Compose Foundation 1.12.0-rc01 依赖：<https://central.sonatype.com/artifact/top.yukonga.miuix.kmp/miuix-core/0.9.4-rc01>。本项目采用传统 Java Views 和手写 `javac`/`aapt2`/`d8` 构建，无 Kotlin/Gradle/Compose，因此不能把 MiUIX 当作可直接兼容的 View 库；直接采用需要迁移构建链并改造 UI。本轮保留现有构建架构，以原生 View 实现相近视觉规范。
+- v0.5.3 运行全部合成测试、root/机型策略测试及 58 项 UI 静态检查通过；六个内嵌上游脚本的 `sh -n` 与 SHA-256 清单检查通过。API 35 / Build Tools 34.0.0 完整构建通过，APK 为 `org.linote.mu300controller`、versionCode 17；签名、对齐、权限与归档检查通过，APK 和源码 ZIP 作为 GitHub Release 资产发布。
+- 尚未连接真实设备，因此未实测 ADB 授权、su 路径、深浅色/Android 15 边缘布局、OpenWrt 管理页或缩容行为；不要宣称实机已验证。

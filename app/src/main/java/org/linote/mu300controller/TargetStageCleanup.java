@@ -109,11 +109,12 @@ final class TargetStageCleanup {
         return false;
     }
 
-    static String deleteCommand(Inventory inventory) {
+    static String deleteCommand(Inventory inventory, String suPath) {
         if (inventory == null || !inventory.canClean()) throw new IllegalArgumentException("目标暂存清理未通过安全检查");
         StringBuilder s = new StringBuilder("set -eu; d='").append(STAGE).append("'; ");
         s.append("[ ! -L \"$d\" ] && [ -d \"$d\" ] || { echo 'MU300-OTG-CLEAN|REFUSED'; exit 12; }; ");
-        s.append("j=$(su -c 'sh ").append(STAGE).append("/android-web.sh status' 2>/dev/null); ");
+        String statusCommand = AdbRoot.command(suPath, "sh " + STAGE + "/android-web.sh status");
+        s.append("j=$( ").append(statusCommand).append(" 2>/dev/null); ");
         s.append("case \"$j\" in *'\"state\":\"running\"'*) echo 'MU300-OTG-CLEAN|JOB-RUNNING'; exit 14 ;; esac; ");
         boolean hasInbox = false;
         for (RemoteFile f : inventory.files) {

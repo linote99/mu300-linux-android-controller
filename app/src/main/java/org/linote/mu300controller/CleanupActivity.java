@@ -4,8 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -40,8 +40,7 @@ import java.util.zip.ZipOutputStream;
 /** Local-only cleanup. Unfinished/unknown recovery records and ADB authorization keys are never deleted. */
 public final class CleanupActivity extends Activity {
     private static final int REQ_EXPORT = 41;
-    private static final int BG = 0xfff4f7f7, CARD = 0xffffffff, INK = 0xff18282f;
-    private static final int MUTED = 0xff5d6f77, TEAL = 0xff087e78, RED = 0xffab3139;
+    private int BG, CARD, INK, MUTED, TEAL, RED;
 
     private static final class FileEntry {
         final File file;
@@ -76,16 +75,18 @@ public final class CleanupActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(BG);
+        Ui.applyTheme(this);
+        BG = Ui.BG; CARD = Ui.SURFACE; INK = Ui.TEXT; MUTED = Ui.MUTED; TEAL = Ui.ACCENT; RED = Ui.DANGER;
         LinearLayout root = column(); root.setBackgroundColor(BG);
         LinearLayout head = row(); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(dp(8), dp(8), dp(16), dp(8));
         TextView back = text("←", 20, INK, true); back.setGravity(Gravity.CENTER); back.setContentDescription("返回");
         back.setOnClickListener(v -> finish()); head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         TextView title = text("清理本机占用", 17, INK, true); title.setPadding(dp(6), 0, 0, 0);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); root.addView(head, matchWrap());
-        View divider = new View(this); divider.setBackgroundColor(0xffdfe7e7); root.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        View divider = new View(this); divider.setBackgroundColor(Ui.BORDER); root.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
         ScrollView scroll = new ScrollView(this); body = column(); body.setPadding(dp(20), dp(18), dp(20), dp(28)); scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(root);
+        Ui.applySystemBarTheme(this); Ui.applySystemBars(this, root);
         scan();
     }
 
@@ -359,12 +360,19 @@ public final class CleanupActivity extends Activity {
 
     private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); return l; }
-    private LinearLayout card() { LinearLayout l = column(); l.setPadding(dp(14), dp(12), dp(14), dp(12)); l.setBackgroundColor(CARD); return l; }
+    private LinearLayout card() { LinearLayout l = column(); l.setPadding(dp(14), dp(12), dp(14), dp(12)); l.setBackground(Ui.rounded(CARD, dp(20), Ui.BORDER, dp(1))); return l; }
     private TextView text(String s, float size, int color, boolean bold) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setGravity(Gravity.CENTER_VERTICAL); if (bold) t.setTypeface(null, android.graphics.Typeface.BOLD); t.setLineSpacing(dp(3), 1.03f); return t; }
     private void addText(String s, float size, int color, boolean bold, int top, int bottom) { addText(body, s, size, color, bold, top, bottom); }
     private void addText(LinearLayout p, String s, float size, int color, boolean bold, int top, int bottom) { TextView t = text(s, size, color, bold); LinearLayout.LayoutParams lp = matchWrap(); lp.topMargin = dp(top); lp.bottomMargin = dp(bottom); p.addView(t, lp); }
     private void addNotice(String title, String message, int tint) { LinearLayout c = card(); addText(c, title, 14, tint == 0 ? INK : RED, true, 0, 4); addText(c, message, 12.5f, MUTED, false, 0, 0); body.addView(c, topMatch(10)); }
-    private TextView button(String label, int kind) { TextView t = text(label, 14, kind == 2 ? RED : TEAL, true); t.setGravity(Gravity.CENTER); t.setPadding(dp(12), dp(12), dp(12), dp(12)); t.setBackgroundColor(CARD); t.setClickable(true); t.setFocusable(true); return t; }
+    private TextView button(String label, int kind) {
+        int color = kind == 2 ? RED : TEAL;
+        TextView t = text(label, 14, color, true); t.setGravity(Gravity.CENTER); t.setPadding(dp(12), dp(12), dp(12), dp(12));
+        t.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}}, new int[]{MUTED, color}));
+        int ripple = Ui.DARK ? 0xff4a4e58 : 0xffd6e0ee;
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), Ui.rounded(Ui.SURFACE_HIGH, dp(14), Ui.BORDER, dp(1)), null));
+        t.setMinimumHeight(dp(46)); t.setClickable(true); t.setFocusable(true); return t;
+    }
     private LinearLayout.LayoutParams matchWrap() { return new LinearLayout.LayoutParams(-1, -2); }
     private LinearLayout.LayoutParams topMatch(int top) { LinearLayout.LayoutParams p = matchWrap(); p.topMargin = dp(top); return p; }
     private int dp(float n) { return (int) (n * getResources().getDisplayMetrics().density + 0.5f); }

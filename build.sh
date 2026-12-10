@@ -9,8 +9,8 @@ PLATFORM="$SDK/platforms/android-35"
 JAR="$PLATFORM/android.jar"
 OUT=build
 APP=app/src/main
-VERSION_NAME=0.5.0
-VERSION_CODE=14
+VERSION_NAME=0.5.3
+VERSION_CODE=17
 PACKAGE=org.linote.mu300controller
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$BT/core-lambda-stubs.jar" "$JAR"; do
     [[ -e "$f" ]] || { echo "缺少 Android 构建工具：$f" >&2; exit 1; }

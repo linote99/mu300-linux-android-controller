@@ -2,9 +2,11 @@
 
 这是一个独立的 Android 控制端 APK：安装在支持 USB Host/OTG 的手机或平板上，通过 USB ADB 控制另一台 ZTE MU300/F50/U30 Air。控制端本机不需要 root；`su`、Magisk 和作者 helper 命令只在 USB 连接的目标设备上执行。
 
-当前版本：**0.5.0**（versionCode 14，最低 Android API 26）。目标设备需要开启 USB 调试、允许控制端的 ADB 主机密钥，并具备 root 与 Magisk 26+。应用会动态读取上游 MU300 Linux 发布的 Magisk 安装 ZIP 和校验清单，在控制端与目标端复核 SHA-256；dry-run 计划通过后，必须由用户明确确认 `INSTALL` 才会执行安装。
+当前版本：**0.5.3**（versionCode 17，最低 Android API 26）。目标设备需要开启 USB 调试、允许控制端的 ADB 主机密钥，并具备 root 与 Magisk 26+。应用会动态读取上游 MU300 Linux 发布的 Magisk 安装 ZIP 和校验清单，在控制端与目标端复核 SHA-256；dry-run 计划通过后，必须由用户明确确认 `INSTALL` 才会执行安装。
 
-本版与上游 `dikeckaan/mu300-linux` 的 **v2026.11.02.1**（commit `041819a4c75e9244fa42e1e405212f8d61e5fed5`）对齐，三处上游变化已跟进：
+当前 APK 内嵌的 `android-web.sh` 已同步到上游 **v2026.12.09.1**（commit `8fb6350518c6b49b983f6bff511704a2bc166488`，预发布），其余 Magisk ZIP 仍在运行时从上游正式发布动态读取。
+
+v0.5.3 包含已对齐的六个上游设备脚本、无阴影按钮及禁用按钮灰色文字，并在步骤二说明两种 OpenWrt 管理界面的区别；同时继续采用 5.4、6.18 LTS、7.3 内核选择及内部磁盘识别。目标型号提示新增精确的 `MU5352/MU5352 + ums9620` 普通安装识别；此提示不替代 helper 的最终判断。
 
 - 内核 **7.2 退役**：可选内核为 5.4（厂商）、6.18 LTS、7.3；上游发布现在提供 11 个 Magisk ZIP。
 - 内嵌上游设备脚本从 5 个增加到 **6 个**：新增 `tools/android-usb.sh`（上游 `site/tools/stage.sh` 会一并推送到目标并计入 SHA256SUMS）。helper 的 `usb` 子命令本版未在界面上暴露。
@@ -12,11 +14,11 @@
 
 ## 下载
 
-v0.5.0 的 Release 尚未发布，以下链接在打 tag 后生效：
+v0.5.3 Release 提供 APK、SHA-256 校验文件和源码 ZIP：
 
-- GitHub Release：<https://github.com/linote99/mu300-linux-android-controller/releases/tag/v0.5.0>
-- APK：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.0/MU300-Linux-OTG-Controller-0.5.0.apk>
-- 源码 ZIP：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.0/MU300-Linux-OTG-Controller-0.5.0-source.zip>
+- GitHub Release：<https://github.com/linote99/mu300-linux-android-controller/releases/tag/v0.5.3>
+- APK：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.3/MU300-Linux-OTG-Controller-0.5.3.apk>
+- 源码 ZIP：<https://github.com/linote99/mu300-linux-android-controller/releases/download/v0.5.3/MU300-Linux-OTG-Controller-0.5.3-source.zip>
 - 夸克下载：<https://pan.quark.cn/s/d2c91b254022>
 - 项目博客：<https://www.linote.top/posts/mu300-linux-android-controller/>
 
@@ -53,7 +55,7 @@ v0.5.0 的 Release 尚未发布，以下链接在打 tag 后生效：
 
 ## 实验性 userdata 缩容
 
-连续点击页面顶部“MU300 Linux”标题 5 次可打开实验性入口，再次连续点击 5 次关闭。该入口不是普通安装流程的一部分，仅适用于满足严格预检条件的 32GB 机型。
+连续点击页面顶部“MU300 Linux”标题 5 次可打开实验性入口，再次连续点击 5 次关闭。该入口不是普通安装流程的一部分，仅适用于严格身份与磁盘预检通过的既有 F50/MU300 或旧 U30 Air 机型；未知身份、helper 不匹配以及新识别的 MU5352/M3 均拒绝进入。新增机型只开放普通安装识别。
 
 此操作会清空 Android 全部 userdata：应用、照片、下载、账户和设置都会被删除。开始前必须备份个人文件、Magisk 及需要恢复的应用 APK；应用 APK 备份不包含 App 数据，照片、下载和其他个人文件必须另行备份。完整 eMMC 不会被备份，控制端保存的是作者恢复流程要求的 15 项 GPT/分区文件及其校验值。
 
@@ -70,7 +72,7 @@ bash build.sh
 
 构建脚本默认使用 build-tools 34.0.0；用更新的 JDK（17+ 之外，如 JDK 21）编译时其 d8 无法处理产物，可改为 `BUILD_TOOLS_VERSION=35.0.0 bash build.sh`。
 
-构建脚本包含纯 Java helper 协议、GPT、缩容几何、恢复事务、远端任务门控和暂存清理合成测试，以及清理入口、危险确认、文件保护、推送反馈、页面导航和 INSTALL 弹窗的静态检查。APK 包名为 `org.linote.mu300controller`。
+构建脚本包含纯 Java helper 协议、GPT、缩容几何、恢复事务、root 路径白名单、机型门控、远端任务门控和暂存清理合成测试，以及 UI 主题、按钮层级、insets、安全确认、文件保护、推送反馈、页面导航和 INSTALL 弹窗的静态检查。APK 包名为 `org.linote.mu300controller`。
 
 ## 上游来源与许可证
 

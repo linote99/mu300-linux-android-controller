@@ -30,12 +30,13 @@ public final class TargetStageCleanupSelfTest {
                 "MU300-OTG-CLEAN|FILE|in/mu300-magisk-v2026.10.26-openwrt-k7.2.zip|2048"));
         ok(inv.rootExists && inv.files.size() == 3 && inv.bytes() == 6272, "scan lists known helper and pending input files with sizes");
         ok(inv.canClean(), "all-known regular staging files are cleanable");
-        String delete = TargetStageCleanup.deleteCommand(inv);
+        String delete = TargetStageCleanup.deleteCommand(inv, "/system/bin/su");
         shellSyntax(TargetStageCleanup.inspectCommand());
         shellSyntax(delete);
         ok(delete.contains("/data/local/tmp/mu300-web") && delete.contains("'4096'") && delete.contains("'128'"), "delete command is bound to scanned stage paths and sizes");
         ok(!delete.contains("/data/adb") && !delete.contains("rm -rf") && delete.contains("MU300-OTG-CLEAN|DONE"), "clean never touches root task/resume data or recursively deletes");
-        ok(delete.contains("android-web.sh status") && delete.contains("JOB-RUNNING"), "delete script rechecks helper job immediately before removal");
+        ok(delete.contains("'/system/bin/su' -c 'sh /data/local/tmp/mu300-web/android-web.sh status'")
+                && delete.contains("JOB-RUNNING"), "delete script rechecks helper job with the selected su path immediately before removal");
         ok(TargetStageCleanup.inspectCommand().contains("[ ! -L \"$d\" ]")
                 && TargetStageCleanup.inspectCommand().contains("if [ -L \"$f\" ]")
                 && delete.contains("[ ! -L \"$f\" ]"), "scanner reports links and delete refuses to follow them");
@@ -60,7 +61,7 @@ public final class TargetStageCleanupSelfTest {
         ok(custom.canClean() && custom.files.size() == 1, "a custom release-shaped ZIP in the inbox is a known file");
         TargetStageCleanup.Inventory missing = TargetStageCleanup.parse(Collections.singletonList("MU300-OTG-CLEAN|ROOT|MISSING"));
         ok(!missing.rootExists && !missing.canClean(), "missing staging directory is an empty safe result");
-        throwsIt(() -> TargetStageCleanup.deleteCommand(unknown), "cannot generate delete command for unknown entries");
+        throwsIt(() -> TargetStageCleanup.deleteCommand(unknown, "su"), "cannot generate delete command for unknown entries");
         throwsIt(() -> TargetStageCleanup.parse(Collections.singletonList("MU300-OTG-CLEAN|FILE|../../x|1")), "missing scan marker rejected");
         System.out.println("TargetStageCleanupSelfTest: all checks passed (no USB or device access).");
     }

@@ -89,7 +89,7 @@ final class MakeRoomTransaction {
         File gptHead=new File(backup,"gpt.head"), gptTail=new File(backup,"gpt.tail");
         writeBytes(gptHead,p.gpt.head()); writeBytes(gptTail,p.gpt.tail());
         File misc=new File(backup,"misc-head.bin");
-        byte[] miscBytes=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null'",4096);
+        byte[] miscBytes=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null"),4096);
         writeBytes(misc,miscBytes);
         long backupTotal=gptHead.length()+gptTail.length()+misc.length();
         List<File> images=new ArrayList<>();
@@ -132,25 +132,25 @@ final class MakeRoomTransaction {
             conn.push(locals,remotes,modes,null);
             for(int i=0;i<locals.length;i++) if(!shaDevice(remotes[i]).equals(shaFile(locals[i])))
                 throw new IllegalStateException("缩容文件上传校验失败："+new File(remotes[i]).getName()+"；任何分区均未写入。");
-            byte[] beforeMisc=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null'",4096);
+            byte[] beforeMisc=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null"),4096);
             byte[] abBlock=Arrays.copyOfRange(beforeMisc,2048,2080);
 
             // Strict upstream order: backup GPT first, then primary GPT. Never reverse these writes.
             blockWritesStarted=true;
             runRoot("dd if="+q(tmpDir+"/new.tail")+" of="+p.internal.devicePath()+" bs=512 seek="+(p.diskSectors-p.internal.tailSectors())+" conv=fsync 2>/dev/null");
             runRoot("dd if="+q(tmpDir+"/new.head")+" of="+p.internal.devicePath()+" bs=512 conv=fsync 2>/dev/null");
-            byte[] readHead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 count="+p.internal.headSectors()+" 2>/dev/null'",p.internal.headBytes());
-            byte[] readTail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 skip="+(p.diskSectors-p.internal.tailSectors())+" count="+p.internal.tailSectors()+" 2>/dev/null'",p.internal.tailBytes());
+            byte[] readHead=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+p.internal.devicePath()+" bs=512 count="+p.internal.headSectors()+" 2>/dev/null"),p.internal.headBytes());
+            byte[] readTail=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+p.internal.devicePath()+" bs=512 skip="+(p.diskSectors-p.internal.tailSectors())+" count="+p.internal.tailSectors()+" 2>/dev/null"),p.internal.tailBytes());
             GptTable readBack=new GptTable(readHead,readTail,p.diskSectors,p.internal.blockBytes());
             if(readBack.userdataLast().last!=split.newUserdataEnd) throw new IllegalStateException("GPT 写入后 userdata end 与计划不符；未写入令牌或 recovery 请求。不要关机。");
             readBack.verifyFreeRegion(split.regionStart,split.regionEnd);
 
             runRoot("dd if="+q(tmpDir+"/marker.bin")+" of="+p.internal.devicePath()+" bs=512 seek="+split.regionStart+" count=8 conv=notrunc,fsync 2>/dev/null");
-            byte[] markerRead=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+p.internal.devicePath()+" bs=512 skip="+split.regionStart+" count=8 2>/dev/null'",4096);
+            byte[] markerRead=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+p.internal.devicePath()+" bs=512 skip="+split.regionStart+" count=8 2>/dev/null"),4096);
             if(!Arrays.equals(markerRead,MakeRoomProtocol.marker(token))) throw new IllegalStateException("GPT 已更改但 token read-back 失败；misc 尚未改变，Android 数据仍未重置。不要关机；保留 transaction.json 和备份。");
 
             runRoot("dd if="+q(tmpDir+"/bcb.bin")+" of=/dev/block/by-name/misc bs=2048 count=1 conv=notrunc,fsync 2>/dev/null");
-            byte[] afterMisc=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null'",4096);
+            byte[] afterMisc=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null"),4096);
             if(!Arrays.equals(Arrays.copyOfRange(afterMisc,0,2048),MakeRoomProtocol.bcb())
                     || !Arrays.equals(Arrays.copyOfRange(afterMisc,2048,2080),abBlock))
                 throw new IllegalStateException("GPT 已更改；misc recovery 请求或 A/B block 未能按预期读回。保留设备现状，不要关机。");
@@ -197,8 +197,8 @@ final class MakeRoomTransaction {
         String identity=identity(r.zip);
         InternalDisk disk=p.internal;
         long diskSectors=p.diskSectors;
-        byte[] head=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 count="+disk.headSectors()+" 2>/dev/null'",disk.headBytes());
-        byte[] tail=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 skip="+(diskSectors-disk.tailSectors())+" count="+disk.tailSectors()+" 2>/dev/null'",disk.tailBytes());
+        byte[] head=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+disk.devicePath()+" bs=512 count="+disk.headSectors()+" 2>/dev/null"),disk.headBytes());
+        byte[] tail=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+disk.devicePath()+" bs=512 skip="+(diskSectors-disk.tailSectors())+" count="+disk.tailSectors()+" 2>/dev/null"),disk.tailBytes());
         GptTable g=new GptTable(head,tail,diskSectors,disk.blockBytes()); GptTable.Partition ud=g.userdataLast();
         JSONObject region=status.optJSONObject("region"); if(region==null) throw new IllegalStateException("helper 未报告恢复后的 region");
         long off=region.optLong("off",-1), bytes=region.optLong("size",-1);
@@ -211,8 +211,8 @@ final class MakeRoomTransaction {
         JSONObject diskInfo=status;
         if(diskInfo.optLong("disk",-1)!=diskSectors) throw new IllegalStateException("helper 与重新读取的 "+disk.name()+" sector 数不符");
         long oldRegionStart=longField(r.json,"region_start");
-        byte[] marker=MakeRoomPreflight.readRaw(conn,"su -c 'dd if="+disk.devicePath()+" bs=512 skip="+oldRegionStart+" count=8 2>/dev/null'",4096);
-        byte[] misc=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null'",2048);
+        byte[] marker=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if="+disk.devicePath()+" bs=512 skip="+oldRegionStart+" count=8 2>/dev/null"),4096);
+        byte[] misc=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null"),2048);
         Map<String,String> f=new java.util.HashMap<>();
         f.put("serial",p.serial); f.put("slot",p.slot); f.put("cid",p.cid); f.put("node",p.node);
         f.put("start",Long.toString(p.userdataStart)); f.put("disk",Long.toString(p.diskSectors));
@@ -229,7 +229,7 @@ final class MakeRoomTransaction {
     private long partitionBytes(InternalDisk disk,String name) throws Exception {
         if(!name.matches("[a-z0-9]+_[ab]")) throw new IllegalArgumentException("invalid partition name");
         String script="set -e; d=$(readlink -f /dev/block/by-name/"+name+"); n=${d##*/}; case $n in "+disk.partitionPrefix()+"[0-9]*) ;; *) exit 41 ;; esac; cat /sys/class/block/$n/size";
-        List<String> lines=new ArrayList<>(); int rc=conn.shell("su -c "+MakeRoomPreflight.quote(script),lines::add,30000);
+        List<String> lines=new ArrayList<>(); int rc=conn.shell(conn.rootCommand(script),lines::add,30000);
         if(rc!=0||lines.isEmpty()) throw new IllegalStateException("无法读取 "+name+" 分区大小；未写入设备。");
         try { long sectors=Long.parseLong(lines.get(lines.size()-1).trim()); return Math.multiplyExact(sectors,512L); }
         catch(Exception e) { throw new IllegalStateException("分区大小无效："+name); }
@@ -238,7 +238,7 @@ final class MakeRoomTransaction {
     private long pullAndVerifyPartition(String name,File dest,long expectedBytes) throws Exception {
         String path="/dev/block/by-name/"+name;
         long n;
-        try(OutputStream out=new FileOutputStream(dest,false)) { n=conn.execRaw("su -c 'cat "+path+"'",out,180000); }
+        try(OutputStream out=new FileOutputStream(dest,false)) { n=conn.execRaw(conn.rootCommand("cat "+path),out,180000); }
         if(n!=expectedBytes||n<=0||n>MAX_PARTITION_BACKUP||dest.length()!=n) throw new IllegalStateException("读取 "+name+" 备份长度与 sysfs 不符；尚未写入设备。");
         String remote=shaDevice(path), local=shaFile(dest);
         if(!local.equals(remote)) throw new IllegalStateException(name+" 本地备份与设备 SHA-256 不同；尚未写入设备。");
@@ -247,14 +247,14 @@ final class MakeRoomTransaction {
 
     private String shaDevice(String path) throws Exception {
         if(!path.matches("/[A-Za-z0-9_./-]+")||path.contains("..")) throw new IllegalArgumentException("unsafe device path");
-        List<String> lines=new ArrayList<>(); int rc=conn.shell("su -c "+MakeRoomPreflight.quote("sha256sum "+q(path)),lines::add,120000);
+        List<String> lines=new ArrayList<>(); int rc=conn.shell(conn.rootCommand("sha256sum "+q(path)),lines::add,120000);
         if(rc!=0) throw new IllegalStateException("设备端 sha256sum 失败："+path);
         for(String line:lines) { java.util.regex.Matcher m=java.util.regex.Pattern.compile("^\\s*([0-9a-f]{64})\\s+.*$").matcher(line.trim()); if(m.matches()) return m.group(1); }
         throw new IllegalStateException("设备端未返回有效 SHA-256："+path);
     }
 
     private void runRoot(String command) throws Exception {
-        List<String> lines=new ArrayList<>(); int rc=conn.shell("su -c "+MakeRoomPreflight.quote(command),lines::add,120000);
+        List<String> lines=new ArrayList<>(); int rc=conn.shell(conn.rootCommand(command),lines::add,120000);
         if(rc!=0) throw new IllegalStateException("设备 root 写入命令失败，退出码 "+rc+"；保留事务与本地备份。"+(lines.isEmpty()?"":" "+lines.get(lines.size()-1)));
     }
 

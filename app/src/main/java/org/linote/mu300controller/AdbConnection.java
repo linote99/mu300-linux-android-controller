@@ -13,6 +13,7 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -76,7 +77,8 @@ final class AdbConnection implements AutoCloseable {
     private int nextLocal = 1;
     private int curTimeout = -1;
     private volatile boolean closed;
-    /** Packets of an earlier session discarded during the handshake (USB keeps them queued in the device). */
+    private String resolvedSuPath;
+    /** Packets of an earlier session discarded during the USB ADB protocol. */
     int staleDropped;
     /** Bytes of earlier-session data drained from the USB IN endpoint before the handshake. */
     long staleBytes;
@@ -515,6 +517,22 @@ final class AdbConnection implements AutoCloseable {
         StringBuilder b = new StringBuilder();
         shell(command, l -> b.append(l).append('\n'));
         return b.toString();
+    }
+
+    /** Finds su on the target, including the fixed locations used by the upstream installer. */
+    String suPath() throws IOException {
+        if (resolvedSuPath != null) return resolvedSuPath;
+        java.util.List<String> lines = new ArrayList<>();
+        int rc = shell(AdbRoot.probeScript(), lines::add, 10000);
+        if (rc != 0) throw new IOException("未找到允许列表中的 root su 绝对路径；拒绝执行需要 root 的操作。");
+        String path = AdbRoot.parsePath(lines);
+        if (path == null) throw new IOException("su 探测未返回允许列表中的绝对路径；拒绝执行需要 root 的操作。");
+        resolvedSuPath = path;
+        return resolvedSuPath;
+    }
+    /** Builds a shell-quoted root command using the cached, allow-listed su executable. */
+    String rootCommand(String command) throws IOException {
+        return AdbRoot.command(suPath(), command);
     }
 
     // ------------------------------------------------------------ sync push

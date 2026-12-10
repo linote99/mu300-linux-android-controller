@@ -4,12 +4,12 @@ cd "$(dirname "$0")/.."
 SDK=${ANDROID_HOME:-/workspace/.android-sdk}
 BT_VER=${BUILD_TOOLS_VERSION:-34.0.0}
 BT="$SDK/build-tools/$BT_VER"
-APK=dist/MU300-Linux-OTG-Controller-0.5.0.apk
+APK=dist/MU300-Linux-OTG-Controller-0.5.3.apk
 [[ -s "$APK" ]] || { echo "FAIL: APK 不存在或为空：$APK" >&2; exit 1; }
 "$BT/apksigner" verify --verbose "$APK" >/dev/null
 "$BT/zipalign" -c -v 4 "$APK" >/dev/null
 BADGING=$("$BT/aapt2" dump badging "$APK")
-grep -q "package: name='org.linote.mu300controller' versionCode='14' versionName='0.5.0'" <<<"$BADGING"
+grep -q "package: name='org.linote.mu300controller' versionCode='17' versionName='0.5.3'" <<<"$BADGING"
 grep -Eq "(^|[^a-z])sdkVersion:'26'|minSdkVersion:'26'" <<<"$BADGING"
 grep -q "targetSdkVersion:'35'" <<<"$BADGING"
 grep -q "launchable-activity: name='org.linote.mu300controller.MainActivity'" <<<"$BADGING"
@@ -33,4 +33,4 @@ if grep -Eq '(^|/)(vmlinuz|Image|zImage|payload/)' <<<"$ENTRIES"; then
     echo "FAIL: APK 不应打包 GPL 内核或 Magisk payload" >&2; exit 1
 fi
 (cd dist && sha256sum -c "$(basename "$APK").sha256")
-echo "PASS: v0.5.0 APK 签名、对齐、清单、权限、上游资源/许可证及 SHA-256 均通过；未访问任何设备。"
+echo "PASS: v0.5.3 APK 签名、对齐、清单、权限、上游资源/许可证及 SHA-256 均通过；未访问任何设备。"

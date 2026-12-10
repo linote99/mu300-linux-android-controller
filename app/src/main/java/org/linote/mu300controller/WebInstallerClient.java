@@ -70,7 +70,7 @@ final class WebInstallerClient {
             StringBuilder verify = new StringBuilder("sha256sum");
             for (String name : FILES) verify.append(' ').append(STAGE).append('/').append(name);
             List<String> remoteSums = new ArrayList<>();
-            int verifyRc = conn.shell("su -c " + shellQuote(verify.toString()), remoteSums::add, 60000);
+            int verifyRc = conn.shell(conn.rootCommand(verify.toString()), remoteSums::add, 60000);
             if (verifyRc != 0) throw new IllegalStateException("目标端无法验证内嵌上游 helper 的 SHA-256");
             Map<String,String> got = new HashMap<>();
             for (String line : remoteSums) {
@@ -172,7 +172,7 @@ final class WebInstallerClient {
             lines.add(line);
             if (listener != null) listener.onLine(line, event);
         };
-        String remote = "su -c " + shellQuote(command.toString());
+        String remote = conn.rootCommand(command.toString());
         int rc = stdin == null ? conn.shell(remote, line -> sink.onLine(line, InstallerProtocol.parse(line)), timeoutMs)
                 : conn.shellInput(remote, stdin, line -> sink.onLine(line, InstallerProtocol.parse(line)), timeoutMs);
         if (rc != 0) throw new IllegalStateException("上游 helper 命令失败，退出码 " + rc + "：" + tail(lines));

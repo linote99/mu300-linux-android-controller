@@ -77,12 +77,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_CUSTOM_ZIP = 4109;
     private static final long MAX_ZIP_BYTES = 300L * 1024L * 1024L;
     private static final long RESERVED_DATA_BYTES = 512L * 1024L * 1024L;
-    private static final int BG = Color.rgb(244, 247, 247);
-    private static final int CARD = Color.WHITE;
-    private static final int INK = Color.rgb(24, 40, 47);
-    private static final int MUTED = Color.rgb(93, 111, 119);
-    private static final int TEAL = Color.rgb(8, 126, 120);
-    private static final int RED = Color.rgb(171, 49, 57);
+    private int BG, CARD, SURFACE_HIGH, BORDER, INK, MUTED, TEAL, RED;
     private static final String[] STEP_NAMES = {"设备连接", "系统与 ZIP", "目标传输", "计划与安装", "高级功能", "日志"};
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -181,12 +176,13 @@ public final class MainActivity extends Activity {
         }
     }
     private static final class DeviceInfo {
-        String model = "未知", device = "未知", android = "未知", slot = "未知", bootCompleted = "未知";
+        String model = "未知", device = "未知", platform = "未知", android = "未知", slot = "未知", bootCompleted = "未知";
         String magisk = "未知", lock = "未知", endpoint = "";
         boolean root, magiskOk, supportedHint;
         boolean ready() { return root && magiskOk; }
         String brief() {
             return "型号：" + model + "（" + device + ")\nAndroid：" + android + "\n启动槽：" + slot
+                    + "\n平台：" + platform
                     + "\n目标机型提示：" + (supportedHint ? "看起来是受支持型号；仍由官方 ZIP 最终判定" : "型号字符串未识别；官方 ZIP 必须最终判定")
                     + "\nMagisk：" + magisk + (magiskOk ? "（满足 26+）" : "（需 26+，未通过）")
                     + "\nBootloader：" + lock + "\nRoot 授权：" + (root ? "已授予" : "未确认")
@@ -212,10 +208,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.applyTheme(this);
+        BG = Ui.BG; CARD = Ui.SURFACE; SURFACE_HIGH = Ui.SURFACE_HIGH; BORDER = Ui.BORDER;
+        INK = Ui.TEXT; MUTED = Ui.MUTED; TEAL = Ui.ACCENT; RED = Ui.DANGER;
         AppRuntimeLog.initialize(this, BuildInfo.VERSION_NAME);
         AppRuntimeLog.record("LIFECYCLE", "MainActivity onCreate");
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setTitle("MU300 Linux OTG 控制器");
         prefs = getSharedPreferences("remote-install-state", MODE_PRIVATE);
@@ -229,6 +226,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(usbReceiver, filter);
         buildUi(state);
+        Ui.applySystemBarTheme(this);
         appendLog("MU300 Linux OTG 控制器 v" + BuildInfo.VERSION_NAME);
         appendLog("控制端只负责 USB ADB、下载、校验和推送；su/Magisk 命令仅在 USB 连接的目标设备执行。");
         if (installWasAttempted) setStatus("检测到上次安装开始后应用未能确认结果。为避免重复写入，本应用已锁定新的安装；先按官方说明检查目标状态。");
@@ -295,17 +293,17 @@ public final class MainActivity extends Activity {
 
     private void buildUi(Bundle state) {
         LinearLayout root = column(); root.setBackgroundColor(BG);
-        LinearLayout header = column(); header.setPadding(dp(18), dp(38), dp(18), dp(6));
+        LinearLayout header = column(); header.setPadding(dp(18), dp(12), dp(18), dp(6));
         LinearLayout titleRow = new LinearLayout(this); titleRow.setOrientation(LinearLayout.HORIZONTAL); titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("MU300 Linux", 25, INK, true); title.setOnClickListener(v -> titleTapped()); titleRow.addView(title, weight(1));
         aboutButton = text("关于", 13, TEAL, true); aboutButton.setGravity(Gravity.CENTER); aboutButton.setPadding(dp(13), dp(7), dp(13), dp(7));
-        aboutButton.setBackground(roundRect(CARD, Color.rgb(223,231,231), dp(18))); aboutButton.setOnClickListener(v -> toggleAboutPage());
+        aboutButton.setBackground(roundRect(CARD, BORDER, dp(20))); aboutButton.setOnClickListener(v -> toggleAboutPage());
         titleRow.addView(aboutButton, params(-2, -2)); header.addView(titleRow, params(-1, -2));
         TextView subtitle = text("USB / OTG 控制端 · v" + BuildInfo.VERSION_NAME, 13, MUTED, false);
         LinearLayout.LayoutParams sp = params(-1, -2); sp.topMargin = dp(2); header.addView(subtitle, sp);
         stepLine = text("步骤 1 / 6 · 设备连接", 12, TEAL, true); stepLine.setPadding(0, dp(8), 0, dp(2)); header.addView(stepLine);
         statusView = text("准备中。", 13, INK, true); statusView.setPadding(dp(12), dp(10), dp(12), dp(10));
-        statusView.setBackground(roundRect(Color.WHITE, Color.rgb(223,231,231), dp(10)));
+        statusView.setBackground(roundRect(CARD, BORDER, dp(12)));
         header.addView(statusView, topParams(dp(4)));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setProgress(0); header.addView(progress, topParams(dp(7)));
@@ -328,6 +326,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams np = weight(1); np.leftMargin = dp(8); stepNav.addView(nextStepButton, np);
         root.addView(stepNav, params(-1, -2));
         setContentView(root);
+        Ui.applySystemBars(this, root);
 
         for (int i = 0; i < STEP_NAMES.length; i++) {
             LinearLayout p = column(); p.setPadding(dp(18), dp(10), dp(18), dp(24)); stepPages.add(p);
@@ -336,14 +335,14 @@ public final class MainActivity extends Activity {
 
         page = stepPages.get(0); addStepHeading("步骤 1 · 连接目标设备", "先确认目标与控制手机的角色不同，再进行 USB ADB 只读检查。");
         LinearLayout scope = card("方向与适用范围");
-        addText(scope, "本 APK 安装在另一台 Android 手机上，作为 USB Host 通过 OTG 连接目标 F50 / MU300 / U30 Air。它不会在控制手机本机调用 su；目标设备需已开启 USB 调试、已 root，并安装 Magisk 26 或更新版本。", 14, INK, false, 0, 0);
+        addText(scope, "本 APK 安装在另一台 Android 手机上，作为 USB Host 通过 OTG 连接目标 F50 / MU300 / U30 Air。上游 helper 另将精确的 MU5352/MU5352 + ums9620 识别为 U30 Air，用于普通安装；这不开放实验性 userdata 缩容。它不会在控制手机本机调用 su；目标设备需已开启 USB 调试、已 root，并安装 Magisk 26 或更新版本。", 14, INK, false, 0, 0);
         addText(scope, "U30 Air 与 Android 手机 OTG 组合尚未在真实设备验证。首次 ADB 主机密钥授权通常要在目标设备确认；U30 Air 无屏时须提前授权。OTG 供电要稳定。", 13, RED, true, 0, dp(8));
         LinearLayout dev = card("USB 连接目标设备");
         addText(dev, "目标 Android 开启 USB 调试后，用支持 USB Host 的控制手机和 OTG 线连接。列表只显示带 ADB 接口的 USB 设备。", 13, MUTED, false, 0, dp(8));
         deviceSpinner = new Spinner(this); dev.addView(deviceSpinner, params(-1, dp(48)));
         LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
         scanButton = button("扫描 USB"); scanButton.setOnClickListener(v -> refreshUsbList());
-        connectButton = button("连接并检查目标"); connectButton.setOnClickListener(v -> requestOrConnect());
+        connectButton = primaryButton("连接并检查目标"); connectButton.setOnClickListener(v -> requestOrConnect());
         row.addView(scanButton, weight(1)); LinearLayout.LayoutParams cp = weight(1); cp.leftMargin = dp(8); row.addView(connectButton, cp);
         dev.addView(row, topParams(dp(8)));
         deviceView = text("尚未连接目标。", 13, MUTED, false); deviceView.setPadding(dp(2), dp(10), dp(2), 0); dev.addView(deviceView, params(-1, -2));
@@ -353,6 +352,8 @@ public final class MainActivity extends Activity {
         osSpinner = spinner(new String[]{"OpenWrt", "OpenWrt（MU300 控制面板）", "Ubuntu 24.04 LTS", "Ubuntu 26.04 LTS"});
         kernelSpinner = spinner(new String[]{"5.4（厂商内核）", "6.18 LTS", "7.3（较新，测试较少）"});
         addText(select, "系统", 13, INK, true, 0, dp(4)); select.addView(osSpinner, topParams(dp(4)));
+        addText(select, "普通 OpenWrt：标准 LuCI 管理页", 12, MUTED, false, dp(4), 0);
+        addText(select, "OpenWrt（MU300 控制面板）：Aurora 主题，含 MU300 专用管理页", 12, MUTED, false, dp(2), dp(4));
         addText(select, "内核", 13, INK, true, 0, dp(8)); select.addView(kernelSpinner, topParams(dp(4)));
         AdapterView.OnItemSelectedListener change = new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -368,7 +369,7 @@ public final class MainActivity extends Activity {
         select.addView(releaseButton, topParams(dp(8)));
         LinearLayout download = card("下载到控制手机并校验");
         fileView = text("尚未下载当前选择的 ZIP。", 13, MUTED, false); download.addView(fileView, params(-1, -2));
-        downloadButton = button("下载并校验官方 SHA-256"); downloadButton.setOnClickListener(v -> downloadSelected());
+        downloadButton = primaryButton("下载并校验官方 SHA-256"); downloadButton.setOnClickListener(v -> downloadSelected());
         download.addView(downloadButton, topParams(dp(8)));
         addText(download, "本步骤只下载到控制手机；不会写入目标分区。", 12, MUTED, false, dp(6), 0);
         customZipCard = card("自定义 ZIP 安装（高级功能）");
@@ -384,16 +385,16 @@ public final class MainActivity extends Activity {
         LinearLayout transfer = card("通过 USB ADB 推送到目标");
         stageView = text("ZIP 只在本机校验通过、目标端复核通过后，才允许进入最终安装确认。", 13, MUTED, false);
         transfer.addView(stageView, params(-1, -2));
-        pushButton = button("推送并由目标端复核 SHA-256"); pushButton.setOnClickListener(v -> pushToTarget());
+        pushButton = primaryButton("推送并由目标端复核 SHA-256"); pushButton.setOnClickListener(v -> pushToTarget());
         transfer.addView(pushButton, topParams(dp(8)));
         addText(transfer, "传输前会检查目标 /data 可用空间与 helper 状态；有任务待续接时只跟随原任务，不另起新任务。", 12, MUTED, false, dp(8), 0);
 
         page = stepPages.get(3); addStepHeading("步骤 4 · 只读计划与安装", "确认 Magisk 26+ 后运行 dry-run；计划通过才开放 INSTALL。");
         LinearLayout action = card("参数问卷、dry-run 计划与最终确认");
         addText(action, "目标 root 和 Magisk 26+ 校验通过后，官方 helper 才会读取状态并运行只读 dry-run。只有 dry_run=1、关键字段与 ZIP/目标状态一致后，才允许最终安装。root 命令只在 USB 连接的目标设备执行。", 13, INK, false, 0, 0);
-        planButton = button("填写参数并运行只读 dry-run"); planButton.setOnClickListener(v -> beginPlanQuestionnaire());
+        planButton = primaryButton("填写参数并运行只读 dry-run"); planButton.setOnClickListener(v -> beginPlanQuestionnaire());
         action.addView(planButton, topParams(dp(8)));
-        installButton = button("查看已验证计划并确认 INSTALL"); installButton.setOnClickListener(v -> confirmInstall());
+        installButton = dangerButton("查看已验证计划并确认 INSTALL"); installButton.setOnClickListener(v -> confirmInstall());
         action.addView(installButton, topParams(dp(8)));
         addText(action, "安装可能写 Linux region、另一个启动槽的 boot chain 与 misc。保持 OTG 供电和连接；断线后重新连接只续接同一 helper 任务，结果不明时不要盲目重试。", 13, RED, true, dp(8), 0);
 
@@ -403,10 +404,10 @@ public final class MainActivity extends Activity {
         Button ufiButton = button(linoUfiButtonLabel()); ufiButton.setOnClickListener(v -> openLinoUfi());
         ufiCard.addView(ufiButton, topParams(dp(4)));
         LinearLayout room = card("实验性：准备内部 Linux 空间");
-        addText(room, "开始前必须确认目标 Shell 已获 Magisk root 授权；连接检查会执行只读 su -c id -u，且未确认 root/Magisk 时不会开放预检。不可逆：将改写 eMMC GPT，并在 misc 写入 recovery 清除请求；目标下次重启时会清空整块 Android userdata，包括应用、照片、下载、帐号和设置。", 13, RED, true, 0, dp(8));
+        addText(room, "开始前必须确认目标 Shell 已获 Magisk root 授权；连接检查会执行只读 root 身份探测，且未确认 root/Magisk 时不会开放预检。不可逆：将改写 eMMC GPT，并在 misc 写入 recovery 清除请求；目标下次重启时会清空整块 Android userdata，包括应用、照片、下载、帐号和设置。", 13, RED, true, 0, dp(8));
         addText(room, "阶段一只读检查设备身份、双份 GPT、加密状态和空闲区采样，再保存恢复流程要求的分区备份；确认 ERASE 后才建立事务。之后需单独确认 recovery 重启。格式化前用 Lino-UFI 备份 Magisk 和要恢复的软件 APK（不含 App 数据），个人文件另行备份。", 13, INK, false, 0, dp(8));
         addText(room, "阶段二恢复顺序：重新设置 Android 并开启 ADB → 用 Lino-UFI 安装 UFI-TOOLS → 在 UFI-TOOLS 中开启 ADB → 用 Lino-UFI 恢复 Magisk 和其他应用 → 用 Lino-UFI 投屏并重新给 Shell 授予 root → OTG 连接同一目标。应用核验设备、GPT、marker、原 ZIP 与本地备份后，才允许 dry-run 和 INSTALL。", 13, INK, false, 0, dp(8));
-        makeRoomButton = button("查看只读预检与 Linux 空间设置"); makeRoomButton.setOnClickListener(v -> beginMakeRoom());
+        makeRoomButton = dangerButton("查看只读预检与 Linux 空间设置"); makeRoomButton.setOnClickListener(v -> beginMakeRoom());
         room.addView(makeRoomButton, topParams(dp(8)));
         helperView = text("连接目标后读取官方 helper 状态。缩容是作者标注的实验性路径；本 APK 未在真实设备验证。", 13, MUTED, false);
         room.addView(helperView, topParams(dp(8)));
@@ -436,7 +437,7 @@ public final class MainActivity extends Activity {
         addText(targetCleanup, "仅检查 /data/local/tmp/mu300-web 中本应用推送的 helper 与未接收输入文件；清理前会检查目标任务。不会删除 /data/adb/mu300-web 中的活动任务、备份、ZIP 或待续装资料。", 12, MUTED, false, dp(6), 0);
         targetCleanupView = text("尚未检测。请先连接并授权目标设备。", 12, MUTED, false); targetCleanup.addView(targetCleanupView, topParams(dp(6)));
         targetScanButton = button("检测目标端文件"); targetScanButton.setOnClickListener(v -> detectTargetStageFiles()); targetCleanup.addView(targetScanButton, topParams(dp(4)));
-        targetCleanButton = button("清理已检测的暂存文件"); targetCleanButton.setEnabled(false); targetCleanButton.setOnClickListener(v -> confirmTargetStageCleanup()); targetCleanup.addView(targetCleanButton, topParams(dp(4)));
+        targetCleanButton = dangerButton("清理已检测的暂存文件"); targetCleanButton.setEnabled(false); targetCleanButton.setOnClickListener(v -> confirmTargetStageCleanup()); targetCleanup.addView(targetCleanButton, topParams(dp(4)));
         LinearLayout localCleanup = card("清理本机占用");
         addText(localCleanup, "只处理控制手机上本应用的缓存、日志和已完成恢复资料；未完成/异常恢复事务及 ADB 授权密钥会保留。", 12, MUTED, false, dp(6), 0);
         Button openCleanup = button("打开「清理本机占用」"); openCleanup.setOnClickListener(v -> startActivityForResult(new Intent(this, CleanupActivity.class), REQUEST_LOCAL_CLEANUP));
@@ -451,12 +452,12 @@ public final class MainActivity extends Activity {
     private void addFriendsFooter() {
         LinearLayout heading = new LinearLayout(this); heading.setOrientation(LinearLayout.HORIZONTAL); heading.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hp = topParams(dp(22)); hp.height = dp(24); page.addView(heading, hp);
-        View left = new View(this); left.setBackgroundColor(Color.rgb(223,231,231));
+        View left = new View(this); left.setBackgroundColor(BORDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(1), 1f); lp.rightMargin = dp(10); heading.addView(left, lp);
         TextView label = text("友情链接", 12, MUTED, false); label.setGravity(Gravity.CENTER);
         label.setClickable(true); label.setFocusable(true); label.setOnClickListener(v -> friendTitleTapped());
         heading.addView(label, params(-2, -1));
-        View right = new View(this); right.setBackgroundColor(Color.rgb(223,231,231));
+        View right = new View(this); right.setBackgroundColor(BORDER);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(1), 1f); rp.leftMargin = dp(10); heading.addView(right, rp);
         LinearLayout links = new LinearLayout(this); links.setOrientation(LinearLayout.HORIZONTAL); links.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams bp = weight(1); bp.rightMargin = dp(8);
@@ -479,7 +480,7 @@ public final class MainActivity extends Activity {
         LinearLayout link = new LinearLayout(this); link.setOrientation(LinearLayout.HORIZONTAL);
         link.setGravity(Gravity.CENTER); link.setMinimumHeight(dp(44));
         link.setPadding(dp(8), dp(8), dp(8), dp(8));
-        link.setBackground(roundRect(CARD, Color.rgb(223,231,231), dp(9)));
+        link.setBackground(roundRect(SURFACE_HIGH, BORDER, dp(14)));
         ImageView icon = new ImageView(this); icon.setImageResource(iconRes);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -569,7 +570,7 @@ public final class MainActivity extends Activity {
             boolean selected = currentStep == i;
             tab.setEnabled(!busy);
             tab.setTextColor(selected ? Color.WHITE : (i == 4 ? RED : MUTED));
-            tab.setBackground(roundRect(selected ? TEAL : CARD, selected ? TEAL : Color.rgb(223,231,231), dp(18)));
+            tab.setBackground(roundRect(selected ? TEAL : CARD, selected ? TEAL : BORDER, dp(20)));
         }
         if (aboutButton != null) aboutButton.setEnabled(!busy);
         if (previousStepButton != null) previousStepButton.setEnabled(currentStep > 0 && !busy);
@@ -605,9 +606,7 @@ public final class MainActivity extends Activity {
     }
 
     private GradientDrawable roundRect(int fill, int stroke, int radiusPx) {
-        GradientDrawable drawable = new GradientDrawable(); drawable.setColor(fill); drawable.setCornerRadius(radiusPx);
-        if (stroke != 0) drawable.setStroke(dp(1), stroke);
-        return drawable;
+        return Ui.rounded(fill, radiusPx, stroke, stroke == 0 ? 0 : dp(1));
     }
 
     private void refreshUsbList() {
@@ -736,6 +735,7 @@ public final class MainActivity extends Activity {
     private DeviceInfo probeTarget(AdbConnection c, String endpoint) throws Exception {
         DeviceInfo d = new DeviceInfo(); d.endpoint = endpoint;
         String propCmd = "echo MODEL=$(getprop ro.product.model); echo DEVICE=$(getprop ro.product.device); "
+                + "echo PLATFORM=$(getprop ro.board.platform); "
                 + "echo ANDROID=$(getprop ro.build.version.release); echo SLOT=$(getprop ro.boot.slot_suffix); "
                 + "echo BOOT=$(getprop sys.boot_completed); echo VERIFIED=$(getprop ro.boot.verifiedbootstate); "
                 + "echo FLASHLOCK=$(getprop ro.boot.flash.locked); echo DEVICESTATE=$(getprop ro.boot.vbmeta.device_state)";
@@ -745,6 +745,7 @@ public final class MainActivity extends Activity {
             String k = line.substring(0, eq), v = line.substring(eq + 1).trim();
             if ("MODEL".equals(k)) d.model = v;
             else if ("DEVICE".equals(k)) d.device = v;
+            else if ("PLATFORM".equals(k)) d.platform = v;
             else if ("ANDROID".equals(k)) d.android = v;
             else if ("SLOT".equals(k)) d.slot = v.isEmpty() ? "unknown" : v;
             else if ("BOOT".equals(k)) d.bootCompleted = v;
@@ -753,17 +754,17 @@ public final class MainActivity extends Activity {
             else if ("DEVICESTATE".equals(k) && !v.isEmpty()) d.lock += "; vbmeta=" + v;
         }
         List<String> rootLines = new ArrayList<>();
-        int rootRc = c.shell("su -c 'id -u' 2>&1", rootLines::add, 120000);
+        int rootRc = c.shell(c.rootCommand("id -u") + " 2>&1", rootLines::add, 120000);
         d.root = rootRc == 0 && containsExactLine(rootLines, "0");
         if (d.root) {
             List<String> magiskLines = new ArrayList<>();
-            c.shell("su -c 'magisk -v' 2>&1", magiskLines::add, 30000);
+            c.shell(c.rootCommand("magisk -v") + " 2>&1", magiskLines::add, 30000);
             for (String line : magiskLines) if (!line.trim().isEmpty() && !line.contains("__OWRT_ADB_RC=")) {
                 d.magisk = redact(line.trim());
                 break;
             }
             List<String> versionCodeLines = new ArrayList<>();
-            c.shell("su -c 'magisk -V' 2>&1", versionCodeLines::add, 30000);
+            c.shell(c.rootCommand("magisk -V") + " 2>&1", versionCodeLines::add, 30000);
             int versionCode = MagiskVersion.parseVersionCode(versionCodeLines);
             d.magiskOk = MagiskVersion.supportsInstaller(versionCode);
             if (versionCode >= 0) d.magisk += "（versionCode " + versionCode + "）";
@@ -771,7 +772,9 @@ public final class MainActivity extends Activity {
         } else d.magisk = "未授予 / 不可用";
         String hint = (d.model + " " + d.device).toLowerCase(Locale.ROOT);
         d.supportedHint = hint.contains("u30 air") || hint.contains("u30air") || hint.contains("mu300")
-                || hint.contains("f50") || hint.equals("e5") || hint.contains("e5");
+                || hint.contains("f50") || hint.equals("e5") || hint.contains("e5")
+                || ("mu5352".equalsIgnoreCase(d.model) && "mu5352".equalsIgnoreCase(d.device)
+                && "ums9620".equalsIgnoreCase(d.platform));
         return d;
     }
 
@@ -1324,7 +1327,7 @@ public final class MainActivity extends Activity {
                 WebInstallerClient client = new WebInstallerClient(this, conn);
                 requireIdleHelperJob(client.status(false));
                 List<String> lines = new ArrayList<>();
-                int rc = conn.shell(TargetStageCleanup.deleteCommand(inventory), lines::add, 30000);
+                int rc = conn.shell(TargetStageCleanup.deleteCommand(inventory, conn.suPath()), lines::add, 30000);
                 if (rc != 0 || !containsLine(lines, "MU300-OTG-CLEAN|DONE"))
                     throw new IllegalStateException("目标端拒绝清理或回执不完整（退出码 " + rc + "）；请重新扫描确认状态。");
                 helperStageConnection = null;
@@ -1422,7 +1425,7 @@ public final class MainActivity extends Activity {
         final AdbConnection conn=adb;setBusy(true,"只读检查 misc recovery wipe 请求状态……");
         worker.execute(()->{
             boolean pending=false;String error=null;
-            try{byte[] misc=MakeRoomPreflight.readRaw(conn,"su -c 'dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null'",2048);pending=MakeRoomProtocol.bcbPending(misc);}
+            try{byte[] misc=MakeRoomPreflight.readRaw(conn,conn.rootCommand("dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null"),2048);pending=MakeRoomProtocol.bcbPending(misc);}
             catch(Exception e){error=safeMessage(e);}
             final boolean wipe=pending;final String failure=error;setBusy(false,wipe?"misc 中仍有针对该事务的 recovery wipe 请求，目标尚未清除 userdata。":"misc 中未发现待处理 recovery wipe 请求；如恢复校验失败，不会触发重启。");
             if(wipe&&alive)main.post(()->showRecoveryRebootConfirmation(conn));
@@ -1457,7 +1460,7 @@ public final class MainActivity extends Activity {
         String script = "set -eu; [ ! -L " + shellQuote(ROOT_STAGE) + " ]; [ ! -L " + shellQuote(dir) + " ]; "
                 + "rm -f " + shellQuote(path) + "; rmdir " + shellQuote(dir) + " 2>/dev/null || true";
         List<String> lines = new ArrayList<>();
-        int rc = c.shell("su -c " + shellQuote(script), lines::add, 30000);
+        int rc = c.shell(c.rootCommand(script), lines::add, 30000);
         if (rc != 0) throw new IllegalStateException("目标端暂存清理返回 " + rc);
         stagedConnection = null; stagedZipPath = ""; stagedName = ""; stagedSha = ""; stageId = "";
     }
@@ -1473,7 +1476,7 @@ public final class MainActivity extends Activity {
 
     private long remoteDataAvailableBytes(AdbConnection c) throws Exception {
         List<String> lines = new ArrayList<>();
-        int rc = c.shell("su -c 'df -k /data' 2>&1", lines::add, 30000);
+        int rc = c.shell(c.rootCommand("df -k /data") + " 2>&1", lines::add, 30000);
         if (rc != 0) throw new IllegalStateException("无法读取目标 /data 可用空间（退出码 " + rc + "）；为安全起见停止传输。");
         for (int i = lines.size() - 1; i >= 0; i--) {
             String line = lines.get(i).trim();
@@ -1657,8 +1660,8 @@ public final class MainActivity extends Activity {
 
     private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private LinearLayout card(String heading) {
-        LinearLayout box = column(); box.setPadding(dp(14),dp(14),dp(14),dp(14));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(CARD); bg.setCornerRadius(dp(14)); bg.setStroke(dp(1),Color.rgb(223,231,231)); box.setBackground(bg);
+        LinearLayout box = column(); box.setPadding(dp(16),dp(15),dp(16),dp(15));
+        box.setBackground(Ui.rounded(CARD,dp(24),BORDER,dp(1)));
         LinearLayout.LayoutParams p = params(-1,-2); p.topMargin = dp(12); page.addView(box,p);
         TextView h = text(heading,16,INK,true); box.addView(h,params(-1,-2)); return box;
     }
@@ -1670,7 +1673,16 @@ public final class MainActivity extends Activity {
         TextView t = text(s,size,color,bold); LinearLayout.LayoutParams p=params(-1,-2); p.topMargin=dp(top); p.bottomMargin=dp(bottom); parent.addView(t,p);
     }
     private Button button(String label) {
-        Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(TEAL); return b;
+        return styledButton(label, Ui.BUTTON_SECONDARY);
+    }
+    private Button primaryButton(String label) {
+        return styledButton(label, Ui.BUTTON_PRIMARY);
+    }
+    private Button dangerButton(String label) {
+        return styledButton(label, Ui.BUTTON_DANGER);
+    }
+    private Button styledButton(String label, int role) {
+        Button b = new Button(this); b.setText(label); Ui.styleButton(this, b, role); return b;
     }
     private Spinner spinner(String[] values) {
         Spinner s = new Spinner(this); ArrayAdapter<String> a = new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);

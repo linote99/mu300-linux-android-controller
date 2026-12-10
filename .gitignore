@@ -1,3 +1,7 @@
 build/
 signing/
 dist/*.idsig
+dist/*.apk
+dist/*.apk.sha256
+dist/*-source.zip
+dist/*-source.zip.sha256
